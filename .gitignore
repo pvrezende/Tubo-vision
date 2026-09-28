@@ -1,0 +1,232 @@
+# =============================================================================
+#  TuboVision — .gitignore
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+#  Python
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.eggs/
+.Python
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Ambientes virtuais
+venv/
+.venv/
+.venv-notebook/
+env/
+ENV/
+
+# Variáveis de ambiente e segredos
+.env
+.env.*
+!.env.example
+!api/.env.elgin.example
+
+# Ferramentas de análise
+.mypy_cache/
+.ruff_cache/
+.pytype/
+pyrightconfig.json
+
+# Testes e cobertura
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+tests/reports/
+
+# IPython / Jupyter
+*.ipynb_checkpoints/
+.ipython/
+
+# -----------------------------------------------------------------------------
+#  Builds Python / PyInstaller
+# -----------------------------------------------------------------------------
+build/
+dist/
+*.exe
+
+# Arquivos temporários gerados pelo PyInstaller
+*.manifest
+
+# -----------------------------------------------------------------------------
+#  Node.js / Frontend / Dashboard
+# -----------------------------------------------------------------------------
+node_modules/
+.pnp
+.pnp.js
+
+# Builds Vite / React
+dist/
+dist-ssr/
+build/
+.vite/
+*.local
+
+# Build específico do dashboard
+dashboard/dist/
+
+# Logs npm/yarn/pnpm
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# -----------------------------------------------------------------------------
+#  Banco de dados e estados locais
+# -----------------------------------------------------------------------------
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+
+backend-middleware/capilar_results.db
+backend-middleware/current_vision_state.json
+
+# -----------------------------------------------------------------------------
+#  Modelos YOLO / Machine Learning
+#  Use Git LFS caso algum desses arquivos precise ser versionado.
+# -----------------------------------------------------------------------------
+*.onnx
+*.weights
+*.pth
+*.h5
+*.tflite
+
+# Não ignorar automaticamente arquivos .pt, pois podem fazer parte do projeto.
+# Caso fiquem grandes, configure Git LFS:
+# git lfs track "*.pt"
+
+# Configuração local da Ultralytics
+.config/
+
+# -----------------------------------------------------------------------------
+#  Configurações geradas durante a execução
+# -----------------------------------------------------------------------------
+# Configurações locais geradas em execução
+ai_module/configs/*
+
+# Configuração base necessária para iniciar o projeto
+!ai_module/configs/default.yaml
+
+# Configuração local de portas COM e Arduino
+ai_module/ngrejeito_config.json
+
+# -----------------------------------------------------------------------------
+#  Evidências, resultados e dados de produção
+# -----------------------------------------------------------------------------
+evidencias/
+evidences/
+ai_module/evidencias/
+ai_module/evidences/
+ai_module/sample_videos/
+
+NG/
+OK/
+
+# Pastas de evidência organizadas por data
+20[0-9][0-9]-[0-1][0-9]-[0-3][0-9]/
+
+# -----------------------------------------------------------------------------
+#  Logs da aplicação
+# -----------------------------------------------------------------------------
+*.log
+logs/
+ai_module/logs/
+
+# -----------------------------------------------------------------------------
+#  Backups, pacotes e arquivos temporários locais
+# -----------------------------------------------------------------------------
+*.zip
+*.rar
+*.7z
+*.bak
+*.backup
+*.tmp
+*.temp
+
+ai_module.zip
+ai_module/REJEITO DE SEXTA E TRAVAMENTO.txt
+
+# Arquivos copiados/colados para diagnóstico
+Texto colado*.txt
+runtime*.log
+error*.log
+slow*.log
+
+# -----------------------------------------------------------------------------
+#  Scripts SQL temporários de diagnóstico
+# -----------------------------------------------------------------------------
+apagar_chave10.sql
+listar_colunas.sql
+ver_chave10.sql
+
+# -----------------------------------------------------------------------------
+#  Arquivos temporários do Claude Code
+# -----------------------------------------------------------------------------
+tmpclaude-*
+
+# -----------------------------------------------------------------------------
+#  Docker
+# -----------------------------------------------------------------------------
+.docker/
+
+# Volumes locais que não devem ser versionados
+docker-data/
+mysql-data/
+postgres-data/
+
+# -----------------------------------------------------------------------------
+#  IDEs e editores
+# -----------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.sublime-project
+*.sublime-workspace
+
+# -----------------------------------------------------------------------------
+#  Sistema operacional
+# -----------------------------------------------------------------------------
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+.fuse_hidden*
+.Trash-*
+
+# -----------------------------------------------------------------------------
+#  Arquivos de diagnóstico e testes rápidos
+# -----------------------------------------------------------------------------
+check_insert.py
+query_mysql.py
+quick_test_ui.py
+test_config_loading.py
+fix_run_files.py
+migration_multi_tenant.py
+run_tk_teste.py
+run_tk_testeheloisa.py

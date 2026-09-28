@@ -1,0 +1,10 @@
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=root
+DB_NAME=capilar_inspecao
+DB_ECHO=false
+TIMEZONE=America/Manaus
+STATIC_DASHBOARD_PATH=../dashboard
+EVIDENCE_BASE_PATH=./evidencias
+BACKEND_MIDDLEWARE_URL=http://localhost:8001
