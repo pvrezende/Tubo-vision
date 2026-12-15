@@ -3,6 +3,66 @@ from ._common import *
 
 class SettingsServiceMixin:
 
+    def _roi_inspection_busy(self) -> bool:
+        return bool(
+            self.auto_mode.get()
+            or getattr(self, 'camera_focus_cycle_active', False)
+            or getattr(self, 'is_processing', False)
+            or getattr(self, 'inspection_queue', None)
+            or getattr(self, 'queued_track_ids', None)
+            or getattr(self, 'processing_track_ids', None)
+            or (getattr(self, 'inspection_worker_queue', None) is not None
+                and self.inspection_worker_queue.unfinished_tasks > 0)
+        )
+
+    def _show_roi_editor(self):
+        if getattr(self, 'roi_editor_active', False):
+            return
+        if self._roi_inspection_busy():
+            messagebox.showinfo('Ajustar ROI', 'Desligue a esteira automática e aguarde os testes pendentes antes de ajustar a ROI.', parent=self.root)
+            return
+        frame = self._get_latest_camera_frame()
+        if frame is None or not frame.size:
+            messagebox.showinfo('Ajustar ROI', 'Conecte a câmera deste lado antes de ajustar a ROI.', parent=self.root)
+            return
+        from vision.roi import clamp_roi
+        from ui.roi_editor import ROIEditor
+        side = 'A' if int(self.cfg.instance.line_number) == 1 else 'B'
+        self.roi_editor_active = True
+        try:
+            ROIEditor(self.root, self._get_latest_camera_frame,
+                      clamp_roi(frame, self.cfg.roi), side,
+                      self._save_roi_from_editor, self._finish_roi_editor)
+        except Exception:
+            self.roi_editor_active = False
+            raise
+
+    def _finish_roi_editor(self):
+        self.roi_editor_active = False
+
+    def _save_roi_from_editor(self, rect, frame_size):
+        if not self._require_admin():
+            raise RuntimeError("ROI mantida. Alteração não autorizada.")
+        if self._roi_inspection_busy():
+            raise RuntimeError('Aguarde o fim dos testes e desligue o automático antes de salvar.')
+        frame = self._get_latest_camera_frame()
+        if frame is None or (frame.shape[1], frame.shape[0]) != frame_size:
+            raise RuntimeError('A câmera está indisponível ou a resolução mudou. Abra o ajuste novamente.')
+        from vision.roi_settings import save_roi
+        from vision.config import ROIConfig
+        width, height = frame_size
+        x1, y1, x2, y2 = rect
+        if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+            raise ValueError('A ROI precisa ficar dentro da imagem da câmera.')
+        save_roi(self.cfg.root_dir, self.cfg.instance.line_number, rect)
+        self.cfg.roi = ROIConfig(True, *rect)
+        self.inspector.cfg.roi = self.cfg.roi
+        self._reset_auto_state()
+        self.cached_presence = None
+        self.last_presence_detection_ts = 0.0
+        side = 'A' if int(self.cfg.instance.line_number) == 1 else 'B'
+        self._set_status_text(f'ROI do lado {side} salva: ({x1}, {y1}) até ({x2}, {y2}).')
+
     def _get_line_storage_key(self) -> str:
         """Chave estável da linha atual para salvar configurações separadas."""
         try:
@@ -212,6 +272,9 @@ class SettingsServiceMixin:
         if min_pct > max_pct:
             min_pct, max_pct = max_pct, min_pct
 
+        if not self._require_admin(purpose=f"Modelo {model} • Salvar faixa de {min_pct:g}% a {max_pct:g}%"):
+            self._sync_confidence_range_ui_for_model(model)
+            return
         self.confidence_min_pct_var.set(round(min_pct, 1))
         self.confidence_max_pct_var.set(round(max_pct, 1))
 
@@ -262,6 +325,13 @@ class SettingsServiceMixin:
 
     def _toggle_confidence_range_from_ui(self):
         """Liga/desliga o range do modelo ativo e salva imediatamente."""
+        model = str(self.selected_model.get() or "").strip()
+        if not model:
+            return
+        self._sync_confidence_range_ui_for_model(model)
+        action = "Desativar" if self.confidence_range_enabled_var.get() else "Ativar"
+        if not self._require_admin(purpose=f"Modelo {model} • {action} faixa de aprovação"):
+            return
         try:
             self.confidence_range_enabled_var.set(not bool(self.confidence_range_enabled_var.get()))
             model = str(self.selected_model.get() or "").strip()

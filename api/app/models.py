@@ -1,7 +1,25 @@
 from sqlalchemy import Column, Integer, String, DateTime, Float, Text, Boolean
 from sqlalchemy.sql import func
+from sqlalchemy.dialects.mysql import LONGTEXT
 
 from .db import Base
+
+
+class OeeRegistry(Base):
+    __tablename__ = 'oee_registry'
+    id = Column(Integer, primary_key=True)
+    revision = Column(Integer, nullable=False, default=0)
+    payload = Column(Text().with_variant(LONGTEXT(), 'mysql'), nullable=False)
+
+
+class OeeRevision(Base):
+    __tablename__ = 'oee_revisions'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    revision = Column(Integer, nullable=False)
+    responsible = Column(String(128), nullable=False)
+    note = Column(Text, nullable=False)
+    payload = Column(Text().with_variant(LONGTEXT(), 'mysql'), nullable=False)
+    created_at = Column(DateTime, nullable=False, server_default=func.now())
 
 
 class Inspection(Base):

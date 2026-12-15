@@ -19,6 +19,7 @@ except Exception:  # pragma: no cover
     yaml = None
 
 from .db import get_db
+from .production_shifts import status as production_shift_status
 from .models import Inspection, LineRuntimeStatus, MachineStatePeriod
 from .schemas import (
     CapilarResultUpdate,
@@ -37,6 +38,40 @@ from .schemas import (
 
 
 router = APIRouter(prefix="/api")
+
+
+@router.get('/production-report')
+def production_report(start: date, end: date, turno: str = 'todos', db: Session = Depends(get_db)):
+    from .production_report import build_report
+    if end < start or (end-start).days > 365:
+        raise HTTPException(400, 'Selecione um período válido de até 366 dias.')
+    if turno not in {'todos','1','2','3'}:
+        raise HTTPException(400, 'Turno inválido.')
+    now = _utcnow()
+    if start > now.date():
+        raise HTTPException(400, 'A data inicial não pode estar no futuro.')
+    lo = datetime.combine(start, datetime.min.time())
+    hi = min(datetime.combine(end+timedelta(days=1), datetime.min.time()), now)
+    _close_stale_machine_periods(db, now)
+    periods = db.query(MachineStatePeriod).filter(MachineStatePeriod.started_at < hi,
+        or_(MachineStatePeriod.finished_at.is_(None), MachineStatePeriod.finished_at > lo)).all()
+    columns = ['side','timestamp_fim','resultado','capilar_result','model_name','instance_id','item_id']
+    inspections = db.query(*(getattr(Inspection,c) for c in columns)).filter(
+        Inspection.timestamp_fim >= lo, Inspection.timestamp_fim < hi).order_by(Inspection.id.asc()).all()
+    fields = ['side','started_at','finished_at','state','stop_reason','stop_reason_detail']
+    from .engineering import registry_data
+    engineering = registry_data(db)
+    report = build_report(lo,hi,turno,[{k:getattr(p,k) for k in fields} for p in periods],
+        [dict(zip(columns,row)) for row in inspections],now,engineering.get('plans',[]))
+    report['engineering_revision'] = engineering['revision']
+    report['requested_end'] = end.isoformat()
+    return report
+
+
+@router.get('/production-shifts')
+def get_production_shifts():
+    return production_shift_status()
+
 logger = logging.getLogger(__name__)
 
 ACTIVE_INSTANCE_HEARTBEATS: dict[str, dict] = {}
@@ -370,6 +405,46 @@ def list_inspections(
         .all()
     )
     return [_inspection_to_out(row) for row in rows]
+
+
+@router.get('/inspection-pages')
+def inspection_pages(
+    date_str: str = Query(..., alias='date'),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    model: Optional[str] = None,
+    side: Optional[str] = None,
+    turno: Optional[str] = None,
+    reset_after: Optional[datetime] = None,
+    result: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    day = _parse_date(date_str)
+    start = datetime.combine(day, datetime.min.time())
+    query = _apply_dashboard_filters(db.query(Inspection), start=start,
+        end=start + timedelta(days=1), model=model, side=side, turno=turno)
+    if result:
+        if result not in ('APROVADO', 'REPROVADO'):
+            raise HTTPException(400, 'Resultado deve ser APROVADO ou REPROVADO.')
+        query = query.filter(func.coalesce(func.nullif(Inspection.capilar_result, ''), Inspection.resultado) == result)
+    if reset_after is not None:
+        if reset_after.tzinfo is not None:
+            reset_after = reset_after.astimezone(ZoneInfo('America/Manaus')).replace(tzinfo=None)
+        query = query.filter(Inspection.timestamp_fim > reset_after)
+    total = query.count()
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, pages)
+    sides = []
+    for label in ('A', 'B'):
+        subset = query.filter(Inspection.side == label)
+        latest = subset.order_by(Inspection.timestamp_fim.desc(), Inspection.id.desc()).first()
+        if latest is not None:
+            ahead = query.filter(or_(Inspection.timestamp_fim > latest.timestamp_fim,
+                and_(Inspection.timestamp_fim == latest.timestamp_fim, Inspection.id > latest.id))).count()
+            sides.append({'side': label, 'total': subset.count(), 'latest': latest.timestamp_fim,
+                          'first_page': ahead // page_size + 1})
+    rows = query.order_by(Inspection.timestamp_fim.desc(), Inspection.id.desc()).offset((page-1)*page_size).limit(page_size).all()
+    return {'items': [_inspection_to_out(row) for row in rows], 'total': total, 'page': page, 'pages': pages, 'sides': sides}
 
 
 @router.post("/inspections", response_model=InspectionOut)
@@ -2052,7 +2127,7 @@ def apply_automatic_unjustified_stop_reasons(
         db.query(MachineStatePeriod)
         .filter(
             MachineStatePeriod.state == "MAQUINA_PARADA",
-            MachineStatePeriod.reason_pending == True,
+            MachineStatePeriod.reason_pending.is_(True),
             MachineStatePeriod.stop_reason.is_(None),
             MachineStatePeriod.started_at <= cutoff,
         )

@@ -1,3 +1,9 @@
+import ProductionShifts from '../components/ProductionShifts'
+import ExpandableInspections from '../components/ExpandableInspections'
+import SideComparison from '../components/SideComparison'
+import ProductionReport from '../components/ProductionReport'
+import Engineering from '../components/Engineering'
+import {determineElginShift} from '../productionShifts'
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Topbar from '../components/Topbar'
 import HourlyChart from '../components/HourlyChart'
@@ -45,44 +51,7 @@ function parseInterval(interval) {
   return [toMins(start), toMins(end)]
 }
 
-function loadShiftConfig() {
-  const stored = localStorage.getItem('shiftConfig')
-  if (stored) {
-    try {
-      return JSON.parse(stored)
-    } catch (err) {
-      console.error('Erro ao ler configuração de turnos:', err)
-    }
-  }
-
-  return {
-    shift1: '06:00-14:00',
-    shift2: '14:00-22:00',
-    shift3: '22:00-06:00',
-  }
-}
-
-function determineTurno(now = new Date()) {
-  const cfg = loadShiftConfig()
-  const minutes = now.getHours() * 60 + now.getMinutes()
-  const intervals = [cfg.shift1, cfg.shift2, cfg.shift3].map(parseInterval)
-
-  for (let i = 0; i < intervals.length; i++) {
-    let [start, end] = intervals[i]
-
-    if (end <= start) {
-      if (minutes >= start || minutes < end) {
-        return String(i + 1)
-      }
-    } else {
-      if (minutes >= start && minutes < end) {
-        return String(i + 1)
-      }
-    }
-  }
-
-  return '1'
-}
+const determineTurno = determineElginShift
 
 function buildKpisFromHourly(summary, hourlyRows) {
   const rows = Array.isArray(hourlyRows) ? hourlyRows : []
@@ -247,12 +216,6 @@ function getLatestInspectionModel(inspections = [], date = '', turno = '') {
     .sort((a, b) => getInspectionTimeValue(b) - getInspectionTimeValue(a))
 
   return rows.length ? extractInspectionModel(rows[0]) : ''
-}
-
-function sortModels(models = []) {
-  return Array.from(new Set((Array.isArray(models) ? models : []).filter(Boolean))).sort((a, b) =>
-    String(a).localeCompare(String(b), 'pt-BR', { numeric: true })
-  )
 }
 
 function getTurnoFilterValue(autoTurno, turno) {
@@ -630,15 +593,6 @@ export default function DashboardPage({ goSettings }) {
   const wsRetryTimerRef = useRef(null)
   const wsMountedRef = useRef(false)
 
-  /*
-   * A dashboard inicia seguindo o modelo ativo escolhido na tela de inspeção.
-   * O usuário ainda pode escolher "Todos" ou outro modelo manualmente para ver histórico.
-   * Quando estiver seguindo o ativo, se o app.py trocar de modelo, a dashboard troca também.
-   */
-  const userSelectedAllModelsRef = useRef(false)
-  const followActiveModelRef = useRef(true)
-  const lastActiveModelRef = useRef('')
-
   const turnoFilter = useMemo(
     () => getTurnoFilterValue(autoTurno, turno),
     [autoTurno, turno]
@@ -662,19 +616,6 @@ export default function DashboardPage({ goSettings }) {
   useEffect(() => {
     setResetAt(readResetAt(date, turnoStorageKey, selectedModel))
   }, [date, turnoStorageKey, selectedModel])
-
-  useEffect(() => {
-    async function loadModels() {
-      try {
-        const models = await getModels({ limit: 1000, sinceHours: 240 })
-        setModelOptions(sortModels(models))
-      } catch (err) {
-        console.error('Erro ao carregar modelos:', err)
-      }
-    }
-
-    loadModels()
-  }, [])
 
   useEffect(() => {
     function storageHandler(e) {
@@ -701,12 +642,18 @@ export default function DashboardPage({ goSettings }) {
       : String(forcedTurno ?? turnoFilter ?? '').trim()
 
     const detectedTurno = determineTurno()
-    const apiTurno = currentTurno || detectedTurno
+    const apiTurno = currentTurno || 'todos'
 
     const seq = ++refreshSeqRef.current
     setLoading(true)
 
     try {
+      const models = await getModels({ date: currentDate })
+      if (seq !== refreshSeqRef.current) return
+      setModelOptions(models)
+      const effectiveModel = models.includes(selectedModel) ? selectedModel : ''
+      if (effectiveModel !== selectedModel) setSelectedModel(effectiveModel)
+
       const [
         summary,
         hourly,
@@ -717,8 +664,8 @@ export default function DashboardPage({ goSettings }) {
         operational,
         runtime,
       ] = await Promise.all([
-        getSummary(currentDate, apiTurno),
-        getHourly(currentDate, apiTurno),
+        getSummary(currentDate, apiTurno, '', effectiveModel),
+        getHourly(currentDate, apiTurno, '', effectiveModel),
         getInspectionsConsolidated(500, '', 240),
         getActiveLineCount(),
         getCurrentModelFromSystem(),
@@ -726,7 +673,7 @@ export default function DashboardPage({ goSettings }) {
         getOperationalDashboard({
           date: currentDate,
           turno: currentTurno || 'todos',
-          model: selectedModel || '',
+          model: effectiveModel,
         }),
         getRuntimeLines(),
       ])
@@ -772,40 +719,8 @@ export default function DashboardPage({ goSettings }) {
 
       if (latestModel) {
         setCurrentInspectionModel(latestModel)
-        setModelOptions((prev) => sortModels([...(Array.isArray(prev) ? prev : []), latestModel]))
       } else {
         setCurrentInspectionModel('')
-      }
-
-      /*
-       * Regra de filtro:
-       * - Por padrão, acompanha o modelo ativo da inspeção.
-       * - Se o usuário escolher "Todos", mostra todos.
-       * - Se o usuário escolher outro modelo manualmente, mantém o histórico desse modelo.
-       * - Se o modelo ativo trocar e a dashboard estiver em modo automático, troca junto.
-       */
-      const activeModelChanged = latestModel && latestModel !== lastActiveModelRef.current
-
-      if (latestModel) {
-        lastActiveModelRef.current = latestModel
-      }
-
-      const shouldFollowActiveModel =
-        Boolean(latestModel) &&
-        followActiveModelRef.current &&
-        !userSelectedAllModelsRef.current
-
-      const effectiveModel = shouldFollowActiveModel
-        ? latestModel
-        : (selectedModel || '')
-
-      if (shouldFollowActiveModel && selectedModel !== latestModel) {
-        setSelectedModel(latestModel)
-      }
-
-      if (activeModelChanged && followActiveModelRef.current && !userSelectedAllModelsRef.current) {
-        setStatus(`MODELO ATIVO ALTERADO: ${latestModel}`)
-        setStatusColor(UI.colors.primary)
       }
 
       const currentResetAt = readResetAt(currentDate, currentTurno || 'DIA_TODO', effectiveModel)
@@ -906,7 +821,7 @@ export default function DashboardPage({ goSettings }) {
     const host = window.location.hostname || 'localhost'
 
     try {
-      const ws = new WebSocket(`${protocol}://${host}:8002/ws/global`)
+      const ws = new WebSocket(`${protocol}://${host}:8000/ws/global`)
       wsRef.current = ws
 
       ws.onopen = () => {
@@ -929,10 +844,6 @@ export default function DashboardPage({ goSettings }) {
 
           if (eventosValidos.includes(data.type)) {
             refresh({ date: currentDate })
-            getModels({ limit: 1000, sinceHours: 240 }).then((models) => {
-              setModelOptions(sortModels(models))
-            }).catch(() => {})
-
             setStatus(`NOVA ATUALIZAÇÃO: ${new Date().toLocaleTimeString()}`)
             setStatusColor(UI.colors.primary)
           }
@@ -1000,21 +911,20 @@ export default function DashboardPage({ goSettings }) {
 
   function handleModelChange(nextModel) {
     const model = nextModel || ''
-
-    /*
-     * Se escolher "Todos", mostra todos os modelos.
-     * Se escolher o modelo ativo atual, volta a acompanhar automaticamente a inspeção.
-     * Se escolher outro modelo, entra em modo histórico/manual para consultar resultados antigos.
-     */
-    userSelectedAllModelsRef.current = model === ''
-    followActiveModelRef.current = Boolean(model && currentInspectionModel && model === currentInspectionModel)
-
+    refreshSeqRef.current += 1
     setSelectedModel(model)
 
     const currentReset = readResetAt(date, turnoStorageKey, model)
     setResetAt(currentReset)
 
-    refresh({ date, turno: turnoFilter })
+    // O efeito de atualização usa a nova seleção após o render.
+  }
+
+  function handleDateChange(nextDate) {
+    refreshSeqRef.current += 1
+    setDate(nextDate)
+    setSelectedModel('')
+    setModelOptions([])
   }
 
   function handleResetDay() {
@@ -1061,16 +971,8 @@ export default function DashboardPage({ goSettings }) {
     : ''
 
   const activeFilterLabel = selectedModel
-    ? followActiveModelRef.current &&
-      currentInspectionModel === selectedModel
-      ? `Modelo ${selectedModel} (ativo)`
-      : `Modelo ${selectedModel}`
-    : (
-        currentInspectionModel &&
-        !userSelectedAllModelsRef.current
-      )
-        ? `Modelo atual ${currentInspectionModel}`
-        : 'Todos os modelos'
+    ? `Modelo ${selectedModel}`
+    : 'Todos os modelos'
 
   const runningLocation = [
     currentVisionState.linha,
@@ -1141,7 +1043,7 @@ export default function DashboardPage({ goSettings }) {
     <div className="dashboard-app-container">
       <Topbar
         date={date}
-        setDate={setDate}
+        setDate={handleDateChange}
         turno={turno}
         setTurno={handleTurnoChange}
         onRefresh={() => (
@@ -1158,6 +1060,7 @@ export default function DashboardPage({ goSettings }) {
         resetActive={Boolean(resetAt)}
       />
 
+      <ProductionShifts />
       <main className="container dashboard-main-content">
         <nav
           className="dashboard-tabs"
@@ -1226,7 +1129,11 @@ export default function DashboardPage({ goSettings }) {
             <span className="dashboard-tab-icon">◷</span>
             <span>Controle de tempo da máquina</span>
           </button>
+          <button type="button" className={activeDashboardTab === 'report' ? 'dashboard-tab active' : 'dashboard-tab'} onClick={() => setActiveDashboardTab('report')}>Relatório OEE</button>
+          <button type="button" className={activeDashboardTab === 'engineering' ? 'dashboard-tab active' : 'dashboard-tab'} onClick={() => setActiveDashboardTab('engineering')}>Engenharia / Metas</button>
         </nav>
+        {activeDashboardTab === 'engineering' && <Engineering date={date} />}
+        {activeDashboardTab === 'report' && <ProductionReport date={date} />}
 
         {activeDashboardTab === 'overview' && (
           <div className="dashboard-tab-content">
@@ -1238,10 +1145,11 @@ export default function DashboardPage({ goSettings }) {
               runtimeLines={runtimeLines}
             />
 
-            <OperationalConsole
-              operational={operationalData}
+            <SideComparison
+              date={date}
+              turno={turnoFilter || 'todos'}
+              model={selectedModel}
               runtimeLines={runtimeLines}
-              currentModel={currentInspectionModel}
             />
 
             <section
@@ -1420,6 +1328,7 @@ export default function DashboardPage({ goSettings }) {
         )}
 
         {activeDashboardTab === 'inspections' && (
+          <ExpandableInspections>
           <section className="dashboard-results-page dashboard-results-page--full-failure-reason">
             <header className="dashboard-results-header">
               <div>
@@ -1463,12 +1372,6 @@ export default function DashboardPage({ goSettings }) {
                 {selectedModel || 'Todos'}
               </span>
 
-              <span>
-                <strong>Total:</strong>{' '}
-                {Number(
-                  filteredCount || 0
-                ).toLocaleString('pt-BR')}
-              </span>
             </div>
 
             <div className="data-table-container">
@@ -1480,6 +1383,7 @@ export default function DashboardPage({ goSettings }) {
               />
             </div>
           </section>
+          </ExpandableInspections>
         )}
       </main>
     </div>

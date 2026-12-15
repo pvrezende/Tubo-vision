@@ -515,7 +515,6 @@ def find_project_python_command(project_root: Path) -> list[str] | None:
     candidates = []
     if is_windows():
         candidates.extend([
-            project_root / ".venv-notebook" / "Scripts" / "python.exe",
             project_root / ".venv" / "Scripts" / "python.exe",
             project_root / "venv" / "Scripts" / "python.exe",
             project_root / "ai_module" / ".venv" / "Scripts" / "python.exe",
@@ -877,7 +876,7 @@ class TuboVisionLauncher(tk.Tk):
 
         while time.time() - start < DASHBOARD_READY_TIMEOUT_SEC:
             dashboard_ready = http_ok(DASHBOARD_URL, timeout=2.0) or port_open("localhost", 8082, timeout=1.0)
-            api_ready = port_open("localhost", 8002, timeout=1.0)
+            api_ready = port_open("localhost", 8000, timeout=1.0)
             middleware_ready = port_open("localhost", 8001, timeout=1.0)
 
             if dashboard_ready:

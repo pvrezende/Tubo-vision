@@ -12,7 +12,6 @@ DB_PORT = int(getenv("DB_PORT", "3306"))
 DB_USER = getenv("DB_USER", "capilar")
 DB_PASSWORD = getenv("DB_PASSWORD", "capilar123")
 DB_NAME = getenv("DB_NAME", "capilar_inspecao")
-DB_DIALECT = getenv("DB_DIALECT", "mysql").lower()
 DB_ECHO = getenv("DB_ECHO", "false").lower() == "true"
 
 TIMEZONE = getenv("TIMEZONE", "America/Manaus")

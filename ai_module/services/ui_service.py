@@ -1,7 +1,8 @@
 from ._common import *
+from .vision_admin import VisionAdminMixin
 
 
-class UIServiceMixin:
+class UIServiceMixin(VisionAdminMixin):
 
     def _ui_slow_log(
         self,
@@ -678,7 +679,7 @@ class UIServiceMixin:
         ttk.Label(status_box, text="MODO", style="CardMuted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 12))
         ttk.Label(status_box, text="● Sistema online", style="Success.TLabel").grid(row=0, column=1, sticky="e")
         ttk.Label(status_box, text="Produção", style="Success.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 12))
-        ttk.Label(status_box, text="Operador\nAdmin", style="Subtitle.TLabel", justify=tk.RIGHT).grid(row=1, column=1, sticky="e")
+        ttk.Label(status_box, text="Operador", style="Subtitle.TLabel", justify=tk.RIGHT).grid(row=1, column=1, sticky="e")
 
         # Faixa de emergência: aparece em vermelho no topo do software quando
         # o botão físico de emergência da máquina estiver acionado.
@@ -715,9 +716,17 @@ class UIServiceMixin:
         cam_top = ttk.Frame(camera_card, style="Card.TFrame")
         cam_top.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         cam_top.columnconfigure(1, weight=1)
-        ttk.Label(cam_top, text="● AO VIVO", style="Success.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(cam_top, text="ROI ativa • inspeção por peça", style="CardMuted.TLabel").grid(row=0, column=1, sticky="w", padx=(12, 0))
-        ttk.Label(cam_top, text="Câmera 0", style="Accent.TLabel").grid(row=0, column=2, sticky="e")
+        ttk.Label(cam_top, text="INSPEÇÃO VISUAL E GEOMÉTRICA DO CAPILAR", style="Title.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 6)
+        )
+        ttk.Label(
+            cam_top,
+            text="Comparação com o gabarito para aprovação ou reprovação da peça.",
+            style="CardMuted.TLabel",
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        ttk.Label(cam_top, text="● AO VIVO", style="Success.TLabel").grid(row=2, column=0, sticky="w")
+        ttk.Label(cam_top, text="ROI ativa • inspeção por peça", style="CardMuted.TLabel").grid(row=2, column=1, sticky="w", padx=(12, 0))
+        ttk.Label(cam_top, text="Câmera 0", style="Accent.TLabel").grid(row=2, column=2, sticky="e")
 
         # Viewport independente da imagem.
         #
@@ -919,18 +928,34 @@ class UIServiceMixin:
         camera_controls = self._make_card(controls_panel, "Câmera", padding=9)
         camera_controls.grid(row=1, column=0, sticky="ew", pady=(0, 10))
         self.camera_controls_card = camera_controls
+        self._admin_fields = {}
+        ttk.Button(camera_controls, text="Alterar senha de administrador",
+                   command=self._change_admin_password).grid(row=9, column=0, sticky="ew", pady=(8, 0))
+        ttk.Button(camera_controls, text="Bloquear e voltar à visão",
+                   command=lambda: self._sidebar_go_to("visao")).grid(row=10, column=0, sticky="ew", pady=(4, 0))
         ttk.Label(camera_controls, text="Câmera de inspeção", style="CardMuted.TLabel").grid(row=1, column=0, sticky="w")
         self.camera_combo = ttk.Combobox(camera_controls, state="readonly")
         self.camera_combo.grid(row=2, column=0, sticky="ew", pady=(6, 6))
-        ttk.Button(camera_controls, text="Escanear câmeras", command=self._scan_cameras).grid(row=3, column=0, sticky="ew", pady=(0, 4))
-        ttk.Button(camera_controls, text="Usar câmera selecionada", style="Accent.TButton", command=self._apply_selected_camera).grid(row=4, column=0, sticky="ew")
-        ttk.Button(camera_controls, text="Buscar foco automático", style="Accent.TButton", command=self._search_camera_focus_now_from_ui).grid(row=5, column=0, sticky="ew", pady=(6, 0))
-        ttk.Button(camera_controls, text="Travar foco agora", style="Success.TButton", command=self._lock_camera_focus_now_from_ui).grid(row=6, column=0, sticky="ew", pady=(6, 0))
+        ttk.Button(camera_controls, text="Escanear câmeras", command=self._leader_action(self._scan_cameras)).grid(row=3, column=0, sticky="ew", pady=(0, 4))
+        ttk.Button(camera_controls, text="Usar câmera selecionada", style="Accent.TButton", command=self._leader_action(self._apply_selected_camera)).grid(row=4, column=0, sticky="ew")
+        ttk.Button(camera_controls, text="Reiniciar câmera e buscar foco", style="Accent.TButton", command=self._leader_action(self._search_camera_focus_now_from_ui)).grid(row=5, column=0, sticky="ew", pady=(6, 0))
+        ttk.Button(camera_controls, text="Foco está bom — fixar", style="Success.TButton", command=self._leader_action(self._lock_camera_focus_now_from_ui)).grid(row=6, column=0, sticky="ew", pady=(6, 0))
+        ttk.Label(camera_controls, textvariable=self.camera_focus_status_var,
+                  style="CardMuted.TLabel", wraplength=280).grid(row=8, column=0, sticky="w", pady=(6, 0))
+
+        roi_controls = ttk.LabelFrame(camera_controls, text="Área de inspeção (ROI)", padding=8)
+        roi_controls.grid(row=7, column=0, sticky="ew", pady=(10, 0))
+        roi_controls.columnconfigure(0, weight=1)
+        roi_side = 'A' if int(self.cfg.instance.line_number) == 1 else 'B'
+        ttk.Label(roi_controls, text='Mova a área ou arraste os quatro cantos.\nA posição é salva apenas para este lado.',
+                  wraplength=280).grid(row=0, column=0, sticky='w', pady=(0, 6))
+        ttk.Button(roi_controls, text=f'Ajustar ROI — Lado {roi_side}',
+                   command=self._show_roi_editor).grid(row=1, column=0, sticky='ew')
 
         model_controls = self._make_card(controls_panel, "Modelo ativo", padding=10)
         model_controls.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         self.model_controls_card = model_controls
-        self.model_combo = ttk.Combobox(model_controls, textvariable=self.selected_model, state="readonly")
+        self.model_combo = ttk.Combobox(model_controls, state="readonly")
         self.model_combo.grid(row=1, column=0, sticky="ew")
         self.model_combo.bind("<<ComboboxSelected>>", self._on_model_selected)
         ttk.Label(model_controls, textvariable=self.reference_count_var, style="Accent.TLabel", wraplength=320).grid(row=2, column=0, sticky="w", pady=(6, 4))
@@ -960,18 +985,20 @@ class UIServiceMixin:
         btns_model.grid(row=7, column=0, sticky="ew")
         btns_model.columnconfigure(0, weight=1)
         btns_model.columnconfigure(1, weight=1)
-        ttk.Button(btns_model, text="Atualizar", command=self._load_models).grid(row=0, column=0, sticky="ew", padx=(0, 4))
-        ttk.Button(btns_model, text="Criar", command=self._create_model).grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        ttk.Button(model_controls, text="Salvar referência deste frame", style="Accent.TButton", command=self._save_reference).grid(row=8, column=0, sticky="ew", pady=(6, 0))
-        ttk.Button(model_controls, text="Excluir modelo ativo", style="Danger.TButton", command=self._delete_selected_model).grid(row=9, column=0, sticky="ew", pady=(6, 0))
+        ttk.Button(btns_model, text="Atualizar", command=self._leader_action(self._load_models)).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        ttk.Button(btns_model, text="Criar", command=self._leader_action(self._create_model)).grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        ttk.Button(model_controls, text="Salvar referência deste frame", style="Accent.TButton", command=self._leader_action(self._save_reference)).grid(row=8, column=0, sticky="ew", pady=(6, 0))
+        ttk.Button(model_controls, text="Excluir modelo ativo", style="Danger.TButton", command=self._leader_action(self._delete_selected_model)).grid(row=9, column=0, sticky="ew", pady=(6, 0))
 
         inspection_controls = self._make_card(controls_panel, "Inspeção", padding=9)
         inspection_controls.grid(row=3, column=0, sticky="ew", pady=(0, 10))
         self.inspection_controls_card = inspection_controls
         ttk.Label(inspection_controls, text="Turno do teste", style="CardMuted.TLabel").grid(row=1, column=0, sticky="w")
-        self.turno_combo = ttk.Combobox(inspection_controls, textvariable=self.selected_turno, state="readonly", values=["1", "2", "3"])
+        self.turno_combo = ttk.Combobox(inspection_controls, textvariable=self.selected_turno, state="disabled", values=["1", "2", "3"])
         self.turno_combo.grid(row=2, column=0, sticky="ew", pady=(5, 8))
         self.turno_combo.set("1")
+        ttk.Label(inspection_controls, textvariable=self.shift_status_var, wraplength=280).grid(row=30, column=0, sticky="ew", pady=8)
+        ttk.Button(inspection_controls, text="Configurar turnos de expediente", command=self._configure_shifts).grid(row=31, column=0, sticky="ew")
         ttk.Button(inspection_controls, text="Inspecionar frame atual", style="Accent.TButton", command=self._inspect_once).grid(row=3, column=0, sticky="ew", pady=(0, 6))
 
         ttk.Separator(inspection_controls, orient="horizontal").grid(row=4, column=0, sticky="ew", pady=(4, 6))
@@ -985,7 +1012,7 @@ class UIServiceMixin:
             from_=0.0,
             to=10.0,
             increment=0.1,
-            textvariable=self.inspection_capture_delay_var,
+            textvariable=self._admin_draft("capture", self.inspection_capture_delay_var),
             width=8,
         )
         self.inspection_capture_delay_spinbox.grid(row=0, column=0, sticky="ew", padx=(0, 6))
@@ -993,7 +1020,7 @@ class UIServiceMixin:
             capture_delay_frame,
             text="Salvar captura",
             style="Accent.TButton",
-            command=self._save_inspection_capture_delay_from_ui,
+            command=self._leader_action(self._save_inspection_capture_delay_from_ui, "capture"),
         ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
         ttk.Label(
             inspection_controls,
@@ -1002,8 +1029,8 @@ class UIServiceMixin:
             wraplength=300,
         ).grid(row=7, column=0, sticky="w", pady=(0, 6))
 
-        ttk.Button(inspection_controls, text="Zerar contadores", command=self._reset_counters).grid(row=8, column=0, sticky="ew", pady=(0, 6))
-        ttk.Button(inspection_controls, text="Excluir evidências", style="Danger.TButton", command=self._delete_evidences_by_day).grid(row=9, column=0, sticky="ew")
+        ttk.Button(inspection_controls, text="Zerar contadores", command=self._leader_action(self._reset_counters)).grid(row=8, column=0, sticky="ew", pady=(0, 6))
+        ttk.Button(inspection_controls, text="Excluir evidências", style="Danger.TButton", command=self._leader_action(self._delete_evidences_by_day)).grid(row=9, column=0, sticky="ew")
 
         # ============================================================
         # ARDUINO / PORTA COM DA LINHA ATUAL
@@ -1031,7 +1058,7 @@ class UIServiceMixin:
         current_port_var = self.reject_serial_port_a_var if current_serial_side == "A" else self.reject_serial_port_b_var
         self.reject_current_port_combo = ttk.Combobox(
             serial_controls,
-            textvariable=current_port_var,
+            textvariable=self._admin_draft("serial", current_port_var),
             values=self._get_available_serial_ports(),
             width=10,
         )
@@ -1047,7 +1074,7 @@ class UIServiceMixin:
 
         self.reject_baudrate_combo = ttk.Combobox(
             serial_controls,
-            textvariable=self.reject_serial_baudrate_var,
+            textvariable=self._admin_draft("serial", self.reject_serial_baudrate_var),
             values=["9600", "57600", "115200", "230400"],
             width=10,
         )
@@ -1064,7 +1091,7 @@ class UIServiceMixin:
         self.reject_auto_connect_check = ttk.Checkbutton(
             serial_controls,
             text="Conectar este lado ao abrir",
-            variable=self.reject_auto_connect_var,
+            variable=self._admin_draft("serial", self.reject_auto_connect_var),
         )
         self.reject_auto_connect_check.grid(row=3, column=0, columnspan=2, sticky="w", padx=(0, 0), pady=(3, 6))
 
@@ -1077,20 +1104,20 @@ class UIServiceMixin:
             serial_controls,
             text=f"Salvar COM {current_side_label}",
             style="Accent.TButton",
-            command=self._save_reject_serial_settings_from_ui,
+            command=self._leader_action(self._save_reject_serial_settings_from_ui, "serial"),
         ).grid(row=4, column=1, sticky="ew", padx=(6, 0), pady=(0, 6))
 
         ttk.Button(
             serial_controls,
             text=f"Conectar {current_side_label}",
             style="Success.TButton",
-            command=lambda side=current_serial_side: self._connect_reject_serial_async(side=side),
+            command=self._leader_action(lambda: self._connect_reject_serial_async(side=current_serial_side), "serial"),
         ).grid(row=5, column=0, sticky="ew", padx=(0, 6), pady=(0, 6))
         ttk.Button(
             serial_controls,
             text=f"Desconectar {current_side_label}",
             style="Danger.TButton",
-            command=lambda side=current_serial_side: self._disconnect_reject_serial_side_from_ui(side),
+            command=self._leader_action(lambda: self._disconnect_reject_serial_side_from_ui(current_serial_side)),
         ).grid(row=5, column=1, sticky="ew", padx=(6, 0), pady=(0, 6))
 
         ttk.Label(
@@ -1134,11 +1161,11 @@ class UIServiceMixin:
         reject_time_frame.columnconfigure(1, weight=1)
         ttk.Label(reject_time_frame, text="Atraso após NG (s)", style="CardMuted.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 6))
         ttk.Label(reject_time_frame, text="Braço ligado (s)", style="CardMuted.TLabel").grid(row=0, column=1, sticky="w", padx=(6, 0))
-        self.reject_delay_spinbox = ttk.Spinbox(reject_time_frame, from_=0.0, to=60.0, increment=0.1, textvariable=self.reject_delay_var, width=8)
+        self.reject_delay_spinbox = ttk.Spinbox(reject_time_frame, from_=0.0, to=60.0, increment=0.1, textvariable=self._admin_draft("times", self.reject_delay_var), width=8)
         self.reject_delay_spinbox.grid(row=1, column=0, sticky="ew", padx=(0, 6), pady=(3, 0))
-        self.reject_activation_spinbox = ttk.Spinbox(reject_time_frame, from_=0.1, to=8.0, increment=0.1, textvariable=self.reject_activation_var, width=8)
+        self.reject_activation_spinbox = ttk.Spinbox(reject_time_frame, from_=0.1, to=8.0, increment=0.1, textvariable=self._admin_draft("times", self.reject_activation_var), width=8)
         self.reject_activation_spinbox.grid(row=1, column=1, sticky="ew", padx=(6, 0), pady=(3, 0))
-        ttk.Button(reject_controls, text="Salvar tempos", style="Accent.TButton", command=self._save_reject_delay_from_ui).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        ttk.Button(reject_controls, text="Salvar tempos", style="Accent.TButton", command=self._leader_action(self._save_reject_delay_from_ui, "times")).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         self.reject_state_button = tk.Button(reject_controls, text="BRAÇO NG", command=self._toggle_reject_hand_shortcut, relief="flat", bd=0, padx=12, pady=7, font=("Segoe UI", 8, "bold"), cursor="hand2")
         self.reject_state_button.grid(row=3, column=0, columnspan=2, sticky="ew")
 
@@ -1184,7 +1211,7 @@ class UIServiceMixin:
             from_=1,
             to=999,
             increment=1,
-            textvariable=self.andon_consecutive_reject_threshold_var,
+            textvariable=self._admin_draft("andon", self.andon_consecutive_reject_threshold_var),
             width=8,
         ).grid(row=1, column=0, sticky="ew", padx=(0, 6))
         ttk.Spinbox(
@@ -1192,14 +1219,14 @@ class UIServiceMixin:
             from_=1,
             to=999,
             increment=1,
-            textvariable=self.andon_total_reject_threshold_var,
+            textvariable=self._admin_draft("andon", self.andon_total_reject_threshold_var),
             width=8,
         ).grid(row=1, column=1, sticky="ew", padx=(6, 6))
         ttk.Button(
             andon_threshold_frame,
             text="Salvar limites",
             style="Accent.TButton",
-            command=self._save_andon_threshold_from_ui,
+            command=self._leader_action(self._save_andon_threshold_from_ui, "andon"),
         ).grid(row=1, column=2, sticky="ew", padx=(6, 0))
 
         ttk.Label(
@@ -1216,7 +1243,7 @@ class UIServiceMixin:
         self.reject_test_button = tk.Button(
             reject_controls,
             text="TESTAR MÃO DE REJEITO",
-            command=self._test_reject_hand_from_config,
+            command=self._leader_action(self._test_reject_hand_from_config),
             relief="flat",
             bd=0,
             padx=12,
@@ -1239,13 +1266,15 @@ class UIServiceMixin:
         self.results_controls_card = tools_card
         tools_card.columnconfigure(0, weight=1)
         tools_card.columnconfigure(1, weight=1)
-        ttk.Button(tools_card, text="Ajuste de imagem", command=self._show_camera_adjust_dialog).grid(row=1, column=0, sticky="ew", padx=(0, 5))
+        ttk.Button(tools_card, text="Ajuste de imagem", command=lambda: self._sidebar_go_to("ajuste_imagem")).grid(row=1, column=0, sticky="ew", padx=(0, 5))
         ttk.Button(tools_card, text="Relatório rápido", command=self._show_reports_dialog).grid(row=1, column=1, sticky="ew", padx=(5, 0))
 
         self.tips_controls_card = ttk.Frame(controls_panel, style="Card.TFrame")
 
         self._refresh_state_buttons()
         self._hide_controls_drawer()
+        for event in ("<ButtonPress>", "<KeyPress>", "<MouseWheel>"):
+            self.root.bind(event, self._renew_admin_timeout, add="+")
         try:
             self.root.after_idle(self._hide_controls_drawer)
         except Exception:
@@ -1263,6 +1292,11 @@ class UIServiceMixin:
 
 
     def _hide_controls_drawer(self) -> None:
+        if getattr(self, "_admin_timer", None):
+            self.root.after_cancel(self._admin_timer)
+            self._admin_timer = None
+        if getattr(self, "controls_drawer_visible", False):
+            self.root.focus_set()
         """Restaura a tela inicial de Visão.
 
         Sempre que o operador clicar em Visão, a tela precisa voltar ao mesmo
@@ -1333,7 +1367,10 @@ class UIServiceMixin:
         except Exception:
             pass
 
+        self._reset_admin_drafts()
+        self._sync_confidence_range_ui_for_model(self.selected_model.get())
         self._apply_controls_drawer_mode(target)
+        self._renew_admin_timeout()
 
         try:
             self.controls_canvas.yview_moveto(0.0)
@@ -1423,6 +1460,11 @@ class UIServiceMixin:
     def _sidebar_go_to(self, target: str) -> None:
         """Ações reais do menu lateral profissional."""
         target = (target or "visao").strip().lower()
+        if target in {"config", "modelos", "ajuste_imagem"}:
+            self._hide_controls_drawer()
+            self._set_sidebar_active("visao")
+            if not self._require_admin():
+                return
 
         if target == "visao":
             try:
@@ -1884,6 +1926,10 @@ class UIServiceMixin:
 
 
     def _inspect_once(self):
+        if not self._current_shift_allowed():
+            return
+        if getattr(self, 'roi_editor_active', False):
+            return
         if self._is_emergency_inspection_blocked():
             self._set_status_text(
                 "[SEGURANÇA] Inspeção manual bloqueada enquanto a emergência estiver acionada."

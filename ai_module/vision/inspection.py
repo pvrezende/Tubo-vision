@@ -4,6 +4,7 @@ from dataclasses import dataclass, asdict
 from datetime import datetime
 from pathlib import Path
 import json
+import re
 import uuid
 import time
 import threading
@@ -211,6 +212,19 @@ class Inspector:
         if model and isinstance(ranges, dict):
             item = ranges.get(model)
 
+        # Mesma prioridade da tela: linha + modelo, modelo, configuração global.
+        instance = getattr(self.cfg, "instance", None)
+        line_key = "linha_1"
+        for value in (getattr(instance, "id", ""), getattr(instance, "name", "")):
+            match = re.search(r"(\d+)", str(value or ""))
+            if match:
+                line_key = f"linha_{max(1, int(match.group(1)))}"
+                break
+        line_ranges = settings.get("confidence_ranges_by_line_model", {})
+        by_model = line_ranges.get(line_key, {}) if isinstance(line_ranges, dict) else {}
+        if isinstance(by_model, dict) and isinstance(by_model.get(model), dict):
+            item = by_model[model]
+
         if isinstance(item, dict):
             enabled = bool(item.get("enabled", False))
             min_source = item.get("min_pct", settings.get("confidence_min_pct", 0.0))
@@ -235,27 +249,20 @@ class Inspector:
         if min_pct > max_pct:
             min_pct, max_pct = max_pct, min_pct
 
-        above_minimum = confidence_pct >= min_pct
-        above_configured_maximum = confidence_pct > max_pct
-        was_approved = bool(getattr(result, "approved", False))
+        # Com range ativo, a confiança geral é o critério final de aprovação.
+        # As medidas do gabarito permanecem disponíveis como diagnóstico.
+        result.approved = bool(min_pct <= confidence_pct <= max_pct)
 
-        # Confiança alta não é defeito.
-        # O mínimo continua sendo uma trava adicional, mas ultrapassar o máximo
-        # configurado não pode transformar uma peça fisicamente OK em NG.
-        result.approved = bool(was_approved and above_minimum)
-
-        if not was_approved:
-            range_status = "MANTEM_NG_FISICO"
-        elif not above_minimum:
-            range_status = "NG_ABAIXO_DO_MINIMO"
-        elif above_configured_maximum:
-            range_status = "OK_ACIMA_DO_MAXIMO_INFORMATIVO"
-        else:
+        if result.approved:
             range_status = "OK"
+        elif confidence_pct < min_pct:
+            range_status = "NG_ABAIXO_DO_MINIMO"
+        else:
+            range_status = "NG_ACIMA_DO_MAXIMO"
 
         result.reasons.append(
             f"range_modelo_{model}:{range_status}:{confidence_pct:.1f}% "
-            f"minimo {min_pct:.1f}% | maximo informativo {max_pct:.1f}%"
+            f"intervalo {min_pct:.1f}% a {max_pct:.1f}%"
         )
         return result
 
@@ -2894,6 +2901,9 @@ class Inspector:
 
     def _main_reason_for_evidence(self, reasons: list[str] | None) -> str:
         """Escolhe um motivo curto para aparecer no painel e na evidência."""
+        for reason in reversed(reasons or []):
+            if isinstance(reason, str) and reason.startswith("range_modelo_"):
+                return reason[:100]
         ignore_prefixes = (
             "fast_cached",
             "fast_mode",

@@ -37,6 +37,42 @@
 
 const isDev = import.meta.env.DEV;
 
+export function getProductionReport({start, end, turno}) {
+  return fetchJson(`/api/production-report?${new URLSearchParams({start,end,turno})}`)
+}
+
+export function getEngineering() { return fetchJson('/api/engineering') }
+export function getEngineeringHistory() { return fetchJson('/api/engineering/history') }
+export async function saveEngineering(data) {
+  const response = await fetch(`${apiBase()}/api/engineering`, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  })
+  const result = await response.json()
+  if (!response.ok) throw new Error(typeof result.detail==='string' ? result.detail : 'Verifique os campos obrigatórios e seus valores.')
+  return result
+}
+
+export function getProductionShifts() {
+  return fetchJson('/api/production-shifts');
+}
+
+export function getSideSummary({date, turno = 'todos', model = '', side}) {
+  const params = new URLSearchParams({date, turno: turno || 'todos', side})
+  if (model) params.set('model', model)
+  return fetchJson(`/api/dashboard/summary?${params}`)
+}
+
+export async function getInspectionPage({date, page = 1, side = '', model = '', turno = '', resetAt = '', result = ''}) {
+  const params = new URLSearchParams({date, page: String(page), page_size: '50'})
+  if (result) params.set('result', result)
+  if (side) params.set('side', side)
+  if (model) params.set('model', model)
+  if (turno && turno !== 'AUTO') params.set('turno', turno)
+  if (resetAt) params.set('reset_after', resetAt)
+  const data = await fetchJson(`/api/inspection-pages?${params}`)
+  return {...data, items: data.items.map(normalizeInspection)}
+}
+
 /**
  * Detecta automaticamente o IP/host usado para abrir a dashboard.
  *
@@ -72,7 +108,7 @@ function buildBaseUrl(port) {
  * VITE_API_BASE_URL=http://IP_DO_PC:8000
  */
 function apiBase() {
-  return import.meta.env.VITE_API_BASE_URL || buildBaseUrl(8002);
+  return import.meta.env.VITE_API_BASE_URL || buildBaseUrl(8000);
 }
 
 /**
@@ -1119,7 +1155,21 @@ export async function getInspections(options = {}) {
   });
 }
 
-export async function getModels() {
+export async function getModels({ date = '' } = {}) {
+  if (date) {
+    // A consulta agregada inclui todo o dia, sem o limite da tabela de inspeções.
+    const params = new URLSearchParams({ date, turno: 'todos' });
+    const payload = await fetchJson(`/api/dashboard/model-ranking?${params}`);
+    const rows = Array.isArray(payload.models) ? payload.models : [];
+    const models = rows
+      .filter((row) => Number(row.total) > 0)
+      .map((row) => String(row.model || '').trim())
+      .filter(isValidDashboardModel);
+    return Array.from(new Set(models)).sort((a, b) =>
+      a.localeCompare(b, 'pt-BR', { numeric: true })
+    );
+  }
+
   // Tenta primeiro o backend-middleware, se ele estiver disponível.
   if (canTryMiddleware()) {
     try {

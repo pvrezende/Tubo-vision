@@ -7,7 +7,7 @@ import logging  # registrar mensagens importantes durante a execução da aplica
 
 from .routes import router, apply_automatic_unjustified_stop_reasons
 from .ws_routes import ws_router
-from .config import STATIC_DASHBOARD_PATH, DB_DIALECT, DB_HOST, DB_PORT, DB_NAME  # importa configurações: caminho do dashboard e detalhes do banco de dados
+from .config import STATIC_DASHBOARD_PATH, DB_HOST, DB_PORT, DB_NAME  # importa configurações: caminho do dashboard e detalhes do banco de dados
 from .init_db import ensure_tables
 from .db import SessionLocal
 
@@ -47,7 +47,7 @@ app = FastAPI(title="Capilar Inspeção API", version="1.0.0")
 @app.on_event("startup")
 def on_startup():
     """Cria as tabelas no banco se não existirem (ex.: inspections)."""
-    logger.info("Conectando ao banco %s: host=%s port=%s database=%s", DB_DIALECT, DB_HOST, DB_PORT, DB_NAME)
+    logger.info("Conectando ao MySQL: host=%s port=%s database=%s", DB_HOST, DB_PORT, DB_NAME)
     ensure_tables()
 
 @app.on_event("startup")
@@ -81,6 +81,8 @@ app.add_middleware(
 )
 
 app.include_router(router)
+from .engineering import router as engineering_router
+app.include_router(engineering_router)
 app.include_router(ws_router)  # WebSocket rooms por instance_id (/ws/{instance_id})
 
 # Serve dashboard static

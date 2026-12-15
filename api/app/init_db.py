@@ -49,21 +49,25 @@ def ensure_tables() -> None:
     """
     wait_for_db()
     Base.metadata.create_all(bind=engine)
+    with engine.begin() as conn:
+        for table_name in ('oee_registry', 'oee_revisions'):
+            column_type = conn.execute(text("SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=:name AND COLUMN_NAME='payload'"), {'name':table_name}).scalar()
+            if column_type == 'text':
+                conn.execute(text(f"ALTER TABLE `{table_name}` MODIFY COLUMN `payload` LONGTEXT NOT NULL"))
+        conn.execute(text("INSERT IGNORE INTO oee_registry (id, revision, payload) VALUES (1, 0, '{}')"))
     _migrate_inspections_columns_if_needed()
     _migrate_line_runtime_status_columns_if_needed()
-    _ensure_dashboard_views()
     # machine_state_periods é criada automaticamente pelo create_all acima.
     _normalize_legacy_inspection_data()
 
 
 def _table_exists(conn, table_name: str) -> bool:
-    schema_expression = "SCHEMA_NAME()" if engine.dialect.name == "mssql" else "DATABASE()"
     value = conn.execute(
         text(
-            f"""
+            """
             SELECT COUNT(*)
             FROM INFORMATION_SCHEMA.TABLES
-            WHERE TABLE_SCHEMA = {schema_expression}
+            WHERE TABLE_SCHEMA = DATABASE()
               AND TABLE_NAME = :table_name
             """
         ),
@@ -74,13 +78,12 @@ def _table_exists(conn, table_name: str) -> bool:
 
 
 def _get_columns(conn, table_name: str) -> set[str]:
-    schema_expression = "SCHEMA_NAME()" if engine.dialect.name == "mssql" else "DATABASE()"
     rows = conn.execute(
         text(
-            f"""
+            """
             SELECT COLUMN_NAME
             FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_SCHEMA = {schema_expression}
+            WHERE TABLE_SCHEMA = DATABASE()
               AND TABLE_NAME = :table_name
             """
         ),
@@ -91,23 +94,6 @@ def _get_columns(conn, table_name: str) -> set[str]:
 
 
 def _get_indexes(conn, table_name: str) -> set[str]:
-    if engine.dialect.name == "mssql":
-        rows = conn.execute(
-            text(
-                """
-                SELECT i.name
-                FROM sys.indexes AS i
-                INNER JOIN sys.tables AS t ON t.object_id = i.object_id
-                INNER JOIN sys.schemas AS s ON s.schema_id = t.schema_id
-                WHERE s.name = SCHEMA_NAME()
-                  AND t.name = :table_name
-                  AND i.name IS NOT NULL
-                """
-            ),
-            {"table_name": table_name},
-        )
-        return {str(row[0]) for row in rows}
-
     rows = conn.execute(
         text(
             """
@@ -281,167 +267,6 @@ def _migrate_line_runtime_status_columns_if_needed() -> None:
                 column_name=column_name,
                 definition=definition,
             )
-
-
-def _ensure_dashboard_views() -> None:
-    """Cria as visões SQL usadas pela dashboard em bancos novos."""
-    if engine.dialect.name == "mssql":
-        _ensure_mssql_dashboard_views()
-        return
-
-    views = [
-        """
-        CREATE OR REPLACE VIEW vw_dashboard_resumo_inspecoes AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, turno,
-               COALESCE(model_name, 'SEM_MODELO') AS modelo, instance_id,
-               COALESCE(line_number, 0) AS numero_linha,
-               COALESCE(line_name, instance_id) AS nome_linha,
-               COALESCE(side, 'SEM_LADO') AS lado,
-               COUNT(*) AS total_testado,
-               SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) AS total_aprovado,
-               SUM(CASE WHEN resultado = 'REPROVADO' THEN 1 ELSE 0 END) AS total_reprovado,
-               ROUND(SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 2) AS eficiencia_percentual,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               ROUND(AVG(inspection_duration_ms), 2) AS tempo_medio_inspecao_ms,
-               MIN(timestamp_fim) AS primeira_inspecao, MAX(timestamp_fim) AS ultima_inspecao
-        FROM inspections
-        WHERE resultado IN ('APROVADO', 'REPROVADO')
-        GROUP BY CAST(timestamp_fim AS DATE), turno, COALESCE(model_name, 'SEM_MODELO'),
-                 instance_id, COALESCE(line_number, 0), COALESCE(line_name, instance_id), COALESCE(side, 'SEM_LADO')
-        """,
-        """
-        CREATE OR REPLACE VIEW vw_dashboard_producao_horaria AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, DATE_FORMAT(timestamp_fim, '%H:00') AS hora, turno,
-               COALESCE(model_name, 'SEM_MODELO') AS modelo, instance_id,
-               COALESCE(line_number, 0) AS numero_linha, COALESCE(line_name, instance_id) AS nome_linha,
-               COALESCE(side, 'SEM_LADO') AS lado, COUNT(*) AS total_testado,
-               SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) AS total_aprovado,
-               SUM(CASE WHEN resultado = 'REPROVADO' THEN 1 ELSE 0 END) AS total_reprovado,
-               ROUND(SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 2) AS eficiencia_percentual,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               ROUND(AVG(inspection_duration_ms), 2) AS tempo_medio_inspecao_ms,
-               MIN(timestamp_fim) AS primeira_inspecao, MAX(timestamp_fim) AS ultima_inspecao
-        FROM inspections WHERE resultado IN ('APROVADO', 'REPROVADO')
-        GROUP BY CAST(timestamp_fim AS DATE), DATE_FORMAT(timestamp_fim, '%H:00'), turno,
-                 COALESCE(model_name, 'SEM_MODELO'), instance_id, COALESCE(line_number, 0),
-                 COALESCE(line_name, instance_id), COALESCE(side, 'SEM_LADO')
-        """,
-        """
-        CREATE OR REPLACE VIEW vw_dashboard_ultima_inspecao AS
-        SELECT id, item_id, track_id, timestamp_fim, CAST(timestamp_fim AS DATE) AS data_inspecao, turno,
-               resultado, capilar_result, confidence, inspection_duration_ms, failure_category, failure_reason,
-               COALESCE(model_name, 'SEM_MODELO') AS modelo, model_version, instance_id, line_number, line_name,
-               side, camera_id, camera_index, operator_id, operator_name, machine_ip, evidence_path, source_mode, created_at
-        FROM inspections
-        """,
-        """
-        CREATE OR REPLACE VIEW vw_dashboard_producao_por_lado AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, turno, COALESCE(model_name, 'SEM_MODELO') AS modelo,
-               COALESCE(side, 'SEM_LADO') AS lado, COUNT(*) AS total_testado,
-               SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) AS total_aprovado,
-               SUM(CASE WHEN resultado = 'REPROVADO' THEN 1 ELSE 0 END) AS total_reprovado,
-               ROUND(SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 2) AS eficiencia_percentual,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               MIN(timestamp_fim) AS primeira_inspecao, MAX(timestamp_fim) AS ultima_inspecao
-        FROM inspections WHERE resultado IN ('APROVADO', 'REPROVADO')
-        GROUP BY CAST(timestamp_fim AS DATE), turno, COALESCE(model_name, 'SEM_MODELO'), COALESCE(side, 'SEM_LADO')
-        """,
-        """
-        CREATE OR REPLACE VIEW vw_dashboard_motivos_reprovacao AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, turno, COALESCE(model_name, 'SEM_MODELO') AS modelo,
-               instance_id, COALESCE(line_number, 0) AS numero_linha, COALESCE(line_name, instance_id) AS nome_linha,
-               COALESCE(side, 'SEM_LADO') AS lado, COALESCE(failure_category, 'SEM_CATEGORIA') AS categoria_falha,
-               COALESCE(failure_reason, 'SEM_MOTIVO') AS motivo_falha, COUNT(*) AS total_reprovado,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               ROUND(AVG(inspection_duration_ms), 2) AS tempo_medio_inspecao_ms,
-               MIN(timestamp_fim) AS primeira_ocorrencia, MAX(timestamp_fim) AS ultima_ocorrencia
-        FROM inspections WHERE resultado = 'REPROVADO'
-        GROUP BY CAST(timestamp_fim AS DATE), turno, COALESCE(model_name, 'SEM_MODELO'), instance_id,
-                 COALESCE(line_number, 0), COALESCE(line_name, instance_id), COALESCE(side, 'SEM_LADO'),
-                 COALESCE(failure_category, 'SEM_CATEGORIA'), COALESCE(failure_reason, 'SEM_MOTIVO')
-        """,
-    ]
-
-    with engine.begin() as conn:
-        for statement in views:
-            conn.execute(text(statement))
-
-
-def _ensure_mssql_dashboard_views() -> None:
-    """Cria as visões da dashboard usando a sintaxe do SQL Server."""
-    views = [
-        """
-        CREATE OR ALTER VIEW dbo.vw_dashboard_resumo_inspecoes AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, turno,
-               ISNULL(model_name, 'SEM_MODELO') AS modelo, instance_id,
-               ISNULL(line_number, 0) AS numero_linha, ISNULL(line_name, instance_id) AS nome_linha,
-               ISNULL(side, 'SEM_LADO') AS lado, COUNT(*) AS total_testado,
-               SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) AS total_aprovado,
-               SUM(CASE WHEN resultado = 'REPROVADO' THEN 1 ELSE 0 END) AS total_reprovado,
-               ROUND(SUM(CASE WHEN resultado = 'APROVADO' THEN 1.0 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 2) AS eficiencia_percentual,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               ROUND(AVG(inspection_duration_ms), 2) AS tempo_medio_inspecao_ms,
-               MIN(timestamp_fim) AS primeira_inspecao, MAX(timestamp_fim) AS ultima_inspecao
-        FROM dbo.inspections WHERE resultado IN ('APROVADO', 'REPROVADO')
-        GROUP BY CAST(timestamp_fim AS DATE), turno, ISNULL(model_name, 'SEM_MODELO'), instance_id,
-                 ISNULL(line_number, 0), ISNULL(line_name, instance_id), ISNULL(side, 'SEM_LADO')
-        """,
-        """
-        CREATE OR ALTER VIEW dbo.vw_dashboard_producao_horaria AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao,
-               CONVERT(VARCHAR(5), timestamp_fim, 108) + CHAR(58) + '00' AS hora, turno,
-               ISNULL(model_name, 'SEM_MODELO') AS modelo, instance_id,
-               ISNULL(line_number, 0) AS numero_linha, ISNULL(line_name, instance_id) AS nome_linha,
-               ISNULL(side, 'SEM_LADO') AS lado, COUNT(*) AS total_testado,
-               SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) AS total_aprovado,
-               SUM(CASE WHEN resultado = 'REPROVADO' THEN 1 ELSE 0 END) AS total_reprovado,
-               ROUND(SUM(CASE WHEN resultado = 'APROVADO' THEN 1.0 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 2) AS eficiencia_percentual,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               ROUND(AVG(inspection_duration_ms), 2) AS tempo_medio_inspecao_ms,
-               MIN(timestamp_fim) AS primeira_inspecao, MAX(timestamp_fim) AS ultima_inspecao
-        FROM dbo.inspections WHERE resultado IN ('APROVADO', 'REPROVADO')
-        GROUP BY CAST(timestamp_fim AS DATE), CONVERT(VARCHAR(5), timestamp_fim, 108), turno,
-                 ISNULL(model_name, 'SEM_MODELO'), instance_id, ISNULL(line_number, 0),
-                 ISNULL(line_name, instance_id), ISNULL(side, 'SEM_LADO')
-        """,
-        """
-        CREATE OR ALTER VIEW dbo.vw_dashboard_ultima_inspecao AS
-        SELECT id, item_id, track_id, timestamp_fim, CAST(timestamp_fim AS DATE) AS data_inspecao, turno,
-               resultado, capilar_result, confidence, inspection_duration_ms, failure_category, failure_reason,
-               ISNULL(model_name, 'SEM_MODELO') AS modelo, model_version, instance_id, line_number, line_name,
-               side, camera_id, camera_index, operator_id, operator_name, machine_ip, evidence_path, source_mode, created_at
-        FROM dbo.inspections
-        """,
-        """
-        CREATE OR ALTER VIEW dbo.vw_dashboard_producao_por_lado AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, turno, ISNULL(model_name, 'SEM_MODELO') AS modelo,
-               ISNULL(side, 'SEM_LADO') AS lado, COUNT(*) AS total_testado,
-               SUM(CASE WHEN resultado = 'APROVADO' THEN 1 ELSE 0 END) AS total_aprovado,
-               SUM(CASE WHEN resultado = 'REPROVADO' THEN 1 ELSE 0 END) AS total_reprovado,
-               ROUND(SUM(CASE WHEN resultado = 'APROVADO' THEN 1.0 ELSE 0 END) / NULLIF(COUNT(*), 0) * 100, 2) AS eficiencia_percentual,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               MIN(timestamp_fim) AS primeira_inspecao, MAX(timestamp_fim) AS ultima_inspecao
-        FROM dbo.inspections WHERE resultado IN ('APROVADO', 'REPROVADO')
-        GROUP BY CAST(timestamp_fim AS DATE), turno, ISNULL(model_name, 'SEM_MODELO'), ISNULL(side, 'SEM_LADO')
-        """,
-        """
-        CREATE OR ALTER VIEW dbo.vw_dashboard_motivos_reprovacao AS
-        SELECT CAST(timestamp_fim AS DATE) AS data_inspecao, turno, ISNULL(model_name, 'SEM_MODELO') AS modelo,
-               instance_id, ISNULL(line_number, 0) AS numero_linha, ISNULL(line_name, instance_id) AS nome_linha,
-               ISNULL(side, 'SEM_LADO') AS lado, ISNULL(failure_category, 'SEM_CATEGORIA') AS categoria_falha,
-               ISNULL(failure_reason, 'SEM_MOTIVO') AS motivo_falha, COUNT(*) AS total_reprovado,
-               ROUND(AVG(confidence) * 100, 2) AS confianca_media_percentual,
-               ROUND(AVG(inspection_duration_ms), 2) AS tempo_medio_inspecao_ms,
-               MIN(timestamp_fim) AS primeira_ocorrencia, MAX(timestamp_fim) AS ultima_ocorrencia
-        FROM dbo.inspections WHERE resultado = 'REPROVADO'
-        GROUP BY CAST(timestamp_fim AS DATE), turno, ISNULL(model_name, 'SEM_MODELO'), instance_id,
-                 ISNULL(line_number, 0), ISNULL(line_name, instance_id), ISNULL(side, 'SEM_LADO'),
-                 ISNULL(failure_category, 'SEM_CATEGORIA'), ISNULL(failure_reason, 'SEM_MOTIVO')
-        """,
-    ]
-    with engine.begin() as conn:
-        for statement in views:
-            conn.execute(text(statement))
 
 
 def _normalize_legacy_inspection_data() -> None:

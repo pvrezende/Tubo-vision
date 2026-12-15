@@ -144,7 +144,7 @@ def load_config(config_path: str | Path | None = None) -> Config:
         except ValueError:
             pass
 
-    return Config(
+    cfg = Config(
         root_dir=root_dir,
         app=AppConfig(**raw.get("app", {})),
         camera=CameraConfig(**camera_raw),
@@ -156,3 +156,8 @@ def load_config(config_path: str | Path | None = None) -> Config:
         runtime=RuntimeConfig(**raw.get("runtime", {})),
         instance=InstanceConfig(**instance_raw),
     )
+    from .roi_settings import load_roi
+    saved_roi = load_roi(root_dir, cfg.instance.line_number)
+    if saved_roi is not None:
+        cfg.roi = ROIConfig(True, *saved_roi)
+    return cfg

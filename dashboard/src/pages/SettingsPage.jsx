@@ -1,3 +1,4 @@
+import ProductionShifts from '../components/ProductionShifts'
 import React, {
   useEffect,
   useMemo,
@@ -5,9 +6,9 @@ import React, {
 } from 'react'
 
 const DEFAULT_SHIFTS = {
-  shift1: '06:00-14:00',
-  shift2: '14:00-22:00',
-  shift3: '22:00-06:00',
+  shift1: '07:00-15:20',
+  shift2: '15:20-23:27',
+  shift3: '23:27-07:00',
 }
 
 const CAPILAR_MODELS = [
@@ -412,72 +413,8 @@ export default function SettingsPage({
           description="Defina os horários padrão de operação utilizados pela dashboard."
         />
 
-        <form
-          className="settings-shifts-form"
-          onSubmit={saveShifts}
-          noValidate
-        >
-          <div className="settings-shifts-grid">
-            <ShiftInput
-              id="shift1"
-              label="Turno 1 — Manhã"
-              value={shifts.shift1}
-              placeholder="06:00-14:00"
-              invalid={invalidShifts.shift1}
-              onChange={handleChange}
-            />
-
-            <ShiftInput
-              id="shift2"
-              label="Turno 2 — Tarde"
-              value={shifts.shift2}
-              placeholder="14:00-22:00"
-              invalid={invalidShifts.shift2}
-              onChange={handleChange}
-            />
-
-            <ShiftInput
-              id="shift3"
-              label="Turno 3 — Noite"
-              value={shifts.shift3}
-              placeholder="22:00-06:00"
-              invalid={invalidShifts.shift3}
-              onChange={handleChange}
-            />
-          </div>
-
-          <div className="settings-form-actions">
-            <button
-              type="submit"
-              className="btn-glow settings-save-button"
-              disabled={hasInvalidShift}
-            >
-              Salvar configurações
-            </button>
-
-            <button
-              type="button"
-              className="settings-secondary-button"
-              onClick={restoreDefaultShifts}
-            >
-              Restaurar padrão
-            </button>
-          </div>
-
-          {saveStatus && (
-            <div
-              className={`settings-save-status ${
-                hasInvalidShift
-                  ? 'error'
-                  : 'success'
-              }`}
-              role="status"
-              aria-live="polite"
-            >
-              {saveStatus}
-            </div>
-          )}
-        </form>
+        <p>Horários Elgin. Habilite ou bloqueie turnos nas configurações do aplicativo Python; a alteração vale para os dois lados.</p>
+        <ProductionShifts />
       </section>
     )
   }

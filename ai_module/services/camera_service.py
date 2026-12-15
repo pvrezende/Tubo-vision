@@ -505,6 +505,8 @@ class CameraServiceMixin:
         self.camera_blur_guard_enabled_var.set(defaults["camera_blur_guard_enabled"])
         self.camera_blur_min_score_var.set(defaults["camera_blur_min_score"])
         self._save_camera_image_settings()
+        for live, draft in self._admin_fields.get("image", ()):
+            draft.set(live.get())
 
 
     def _apply_camera_image_adjustments(self, frame: np.ndarray, *, for_inspection: bool = True) -> np.ndarray:
@@ -712,6 +714,8 @@ class CameraServiceMixin:
         3) só tenta recuperar automaticamente se a imagem ficar ruim por muitos
            frames seguidos e respeitando cooldown.
         """
+        if getattr(self, 'camera_focus_cycle_active', False):
+            return
         try:
             if not bool(self.camera_focus_lock_enabled_var.get()):
                 self.camera_blurry_consecutive_frames = 0
@@ -816,7 +820,7 @@ class CameraServiceMixin:
                 return 0.0
             roi = self.inspector.get_roi(frame)
             if roi is None or getattr(roi, "size", 0) == 0:
-                roi = frame
+                return 0.0
             gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
             h, w = gray.shape[:2]
             if h > 240 or w > 320:
@@ -886,8 +890,9 @@ class CameraServiceMixin:
 
             dialog = tk.Toplevel(self.root)
             self.camera_adjust_dialog = dialog
-            dialog.title("Ajustar imagem da câmera")
+            dialog.title("Ajustar imagem da câmera — Salvar ajustes para aplicar")
             dialog.transient(self.root)
+            dialog.grab_set()
             dialog.configure(bg="#f8fafc")
             dialog.resizable(False, False)
 
@@ -907,7 +912,9 @@ class CameraServiceMixin:
             tk.Label(container, text="Mova os controles e veja o efeito ao vivo na câmera.", bg="#f8fafc", fg="#64748b", font=("Segoe UI", 9), anchor="w").grid(row=1, column=0, columnspan=3, sticky="ew", pady=(0, 12))
             container.columnconfigure(1, weight=1)
 
+            self._admin_fields["image"] = []
             def add_scale(row: int, label: str, var: tk.DoubleVar, from_: float, to: float, suffix: str = ""):
+                var = self._admin_draft("image", var)
                 value_var = tk.StringVar(value=f"{float(var.get()):.0f}{suffix}")
                 tk.Label(container, text=label, bg="#f8fafc", fg="#111827", font=("Segoe UI", 9, "bold"), width=12, anchor="w").grid(row=row, column=0, sticky="w", padx=(0, 10), pady=7)
                 scale = tk.Scale(container, from_=from_, to=to, orient="horizontal", resolution=1, variable=var, bg="#f8fafc", fg="#111827", troughcolor="#dbeafe", activebackground="#0ea5e9", highlightthickness=0, bd=0, length=360, showvalue=False)
@@ -926,19 +933,19 @@ class CameraServiceMixin:
             add_scale(5, "Gamma", self.image_gamma_var, 30, 220, "%")
             add_scale(6, "Nitidez", self.image_sharpness_var, 0, 100, "%")
 
-            tk.Checkbutton(container, text="Usar estes ajustes também na inspeção/detecção", variable=self.image_apply_to_inspection_var, bg="#f8fafc", fg="#111827", activebackground="#f8fafc", activeforeground="#0ea5e9", selectcolor="#ffffff", font=("Segoe UI", 9)).grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 3))
-            tk.Checkbutton(container, text="Travar foco da câmera e evitar autofocus", variable=self.camera_focus_lock_enabled_var, bg="#f8fafc", fg="#111827", activebackground="#f8fafc", activeforeground="#0ea5e9", selectcolor="#ffffff", font=("Segoe UI", 9)).grid(row=8, column=0, columnspan=3, sticky="w", pady=(3, 3))
-            tk.Checkbutton(container, text="Pausar inspeção automática quando a imagem estiver embasada", variable=self.camera_blur_guard_enabled_var, bg="#f8fafc", fg="#111827", activebackground="#f8fafc", activeforeground="#0ea5e9", selectcolor="#ffffff", font=("Segoe UI", 9)).grid(row=9, column=0, columnspan=3, sticky="w", pady=(3, 8))
+            tk.Checkbutton(container, text="Usar estes ajustes também na inspeção/detecção", variable=self._admin_draft("image", self.image_apply_to_inspection_var), bg="#f8fafc", fg="#111827", activebackground="#f8fafc", activeforeground="#0ea5e9", selectcolor="#ffffff", font=("Segoe UI", 9)).grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 3))
+            tk.Checkbutton(container, text="Travar foco da câmera e evitar autofocus", variable=self._admin_draft("image", self.camera_focus_lock_enabled_var), bg="#f8fafc", fg="#111827", activebackground="#f8fafc", activeforeground="#0ea5e9", selectcolor="#ffffff", font=("Segoe UI", 9)).grid(row=8, column=0, columnspan=3, sticky="w", pady=(3, 3))
+            tk.Checkbutton(container, text="Pausar inspeção automática quando a imagem estiver embasada", variable=self._admin_draft("image", self.camera_blur_guard_enabled_var), bg="#f8fafc", fg="#111827", activebackground="#f8fafc", activeforeground="#0ea5e9", selectcolor="#ffffff", font=("Segoe UI", 9)).grid(row=9, column=0, columnspan=3, sticky="w", pady=(3, 8))
             add_scale(10, "Foco mín.", self.camera_blur_min_score_var, 1, 120, "")
             tk.Label(container, textvariable=self.camera_focus_status_var, bg="#f8fafc", fg="#0ea5e9", font=("Segoe UI", 9, "bold"), anchor="w").grid(row=11, column=0, columnspan=3, sticky="ew", pady=(0, 8))
 
             actions = tk.Frame(container, bg="#f8fafc")
             actions.grid(row=12, column=0, columnspan=3, sticky="ew", pady=(8, 0))
             actions.columnconfigure(0, weight=1)
-            tk.Button(actions, text="Buscar foco", command=self._search_camera_focus_now_from_ui, bg="#2563eb", fg="#ffffff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=0, padx=4)
-            tk.Button(actions, text="Travar foco agora", command=self._lock_camera_focus_now_from_ui, bg="#16a34a", fg="#ffffff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=1, padx=4)
-            tk.Button(actions, text="Resetar", command=self._reset_camera_image_settings, bg="#f1f5f9", fg="#111827", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=2, padx=4)
-            tk.Button(actions, text="Salvar ajustes", command=self._save_camera_image_settings, bg="#0ea5e9", fg="#ffffff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=3, padx=4)
+            tk.Button(actions, text="Buscar foco", command=self._leader_action(self._search_camera_focus_now_from_ui), bg="#2563eb", fg="#ffffff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=0, padx=4)
+            tk.Button(actions, text="Foco está bom — fixar", command=self._leader_action(self._lock_camera_focus_now_from_ui), bg="#16a34a", fg="#ffffff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=1, padx=4)
+            tk.Button(actions, text="Resetar", command=self._leader_action(self._reset_camera_image_settings), bg="#f1f5f9", fg="#111827", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=2, padx=4)
+            tk.Button(actions, text="Salvar ajustes", command=self._leader_action(self._save_camera_image_settings, "image"), bg="#0ea5e9", fg="#ffffff", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=3, padx=4)
             tk.Button(actions, text="Fechar", command=on_close, bg="#e5e7eb", fg="#111827", relief="flat", padx=14, pady=7, font=("Segoe UI", 9, "bold")).grid(row=0, column=4, padx=4)
 
             try:
@@ -1299,34 +1306,12 @@ class CameraServiceMixin:
         if not enabled:
             return result
 
-        above_minimum = confidence_pct >= min_pct
-        above_configured_maximum = confidence_pct > max_pct
-        was_approved = bool(getattr(result, "approved", False))
-
-        # Confiança acima do máximo configurado não reprova.
-        # Somente confiança abaixo do mínimo pode derrubar um resultado físico OK.
-        result.approved = bool(was_approved and above_minimum)
-
-        if not was_approved:
-            reason = (
-                f"range_modelo_{model_name}_mantem_ng_fisico:"
-                f"{confidence_pct:.1f}%_minimo_{min_pct:.1f}"
-            )
-        elif not above_minimum:
-            reason = (
-                f"range_modelo_{model_name}_reprovado_abaixo_minimo:"
-                f"{confidence_pct:.1f}%_minimo_{min_pct:.1f}"
-            )
-        elif above_configured_maximum:
-            reason = (
-                f"range_modelo_{model_name}_ok_acima_maximo_informativo:"
-                f"{confidence_pct:.1f}%_maximo_{max_pct:.1f}"
-            )
-        else:
-            reason = (
-                f"range_modelo_{model_name}_ok:"
-                f"{confidence_pct:.1f}%_minimo_{min_pct:.1f}"
-            )
+        result.approved = bool(min_pct <= confidence_pct <= max_pct)
+        status = "OK" if result.approved else "NG_FORA_DO_INTERVALO"
+        reason = (
+            f"range_modelo_{model_name}:{status}:{confidence_pct:.1f}% "
+            f"intervalo {min_pct:.1f}% a {max_pct:.1f}%"
+        )
         try:
             if reason not in result.reasons:
                 result.reasons.append(reason)
@@ -2451,6 +2436,9 @@ class CameraServiceMixin:
 
 
     def _apply_selected_camera(self):
+        if getattr(self, 'camera_focus_cycle_active', False):
+            self._set_status_text('Aguarde a busca de foco terminar antes de trocar a câmera.')
+            return
         if not getattr(self, "cameras", None):
             self._refresh_camera_combo_from_indices(self._discover_camera_indices(include_current=True))
 
@@ -2503,6 +2491,12 @@ class CameraServiceMixin:
                         self._camera_log("debug", f"Driver não aceitou CAP_PROP_{prop_name}: {exc}")
 
             self._camera_log("debug", "Ajustes de captura aplicados: buffer=1, fps=configurado")
+            restored = self._restore_saved_camera_focus(self.inspector.camera.current_index)
+            if restored is not None:
+                message = ('Foco salvo restaurado para esta câmera.' if restored
+                           else 'O driver não confirmou a restauração do foco salvo.')
+                self._ui_submit('focus:restored', lambda: self._focus_status(message))
+            self._disable_camera_automatic_controls()
         except Exception as exc:
             self._camera_log("warning", f"Falha ao aplicar ajustes de captura: {exc}")
 
@@ -3053,6 +3047,13 @@ class CameraServiceMixin:
 
 
     def _on_model_selected(self, event=None):
+        if event is not None:
+            chosen = self.model_combo.get().strip()
+            self.model_combo.set(self.selected_model.get())
+            if not chosen or not self._require_admin(purpose=f"Ativar modelo {chosen}"):
+                return
+            self.selected_model.set(chosen)
+            self.model_combo.set(chosen)
         model = self.selected_model.get().strip()
         if model:
             self.registry.set_selected_model(model)
@@ -3504,6 +3505,11 @@ class CameraServiceMixin:
 
 
     def _toggle_auto_mode(self):
+        if getattr(self, 'camera_focus_cycle_active', False):
+            self.auto_mode.set(False)
+            self._refresh_main_shortcut_labels()
+            self._set_status_text('Aguarde a câmera terminar de buscar foco antes de ligar o automático.')
+            return
         if self._is_emergency_inspection_blocked():
             try:
                 self.auto_mode.set(False)
@@ -3526,6 +3532,8 @@ class CameraServiceMixin:
 
 
     def _try_begin_processing(self, cooldown: float) -> bool:
+        if getattr(self, 'roi_editor_active', False) or getattr(self, 'camera_focus_cycle_active', False):
+            return False
         with self.processing_lock:
             now = time.time()
             if self.is_processing:
@@ -3787,6 +3795,14 @@ class CameraServiceMixin:
                         f"Inspeção ID {job.get('piece_id')} cancelada antes do processamento por segurança",
                     )
                     continue
+
+                from vision.shift_schedule import shift_access
+                shift, setting = shift_access(self.cfg.root_dir)
+                if not setting['enabled']:
+                    self._ui_submit('shift:blocked', self._cancel_shift_job, job.get('track_id'),
+                                    f'Testes bloqueados — Turno {shift}: {setting["reason"]}')
+                    continue
+                job['turno'] = shift
 
                 result = self.inspector.inspect_frame(
                     job["model"],
@@ -4080,6 +4096,10 @@ class CameraServiceMixin:
         piece_id: int | str | None = None,
     ):
         """Enfileira no worker permanente; nunca cria uma thread por peça."""
+        if not self._current_shift_allowed():
+            self._cancel_shift_job(track_id, self.status_var.get())
+            return
+        turno = self.selected_turno.get()
         if self._is_emergency_inspection_blocked():
             self._set_status_text(
                 f"[SEGURANÇA] ID {piece_id}: inspeção não iniciada por emergência."
@@ -4465,6 +4485,10 @@ class CameraServiceMixin:
 
     def _enqueue_inspection_job(self, frame, obj: dict, model: str, turno: str, mode_label: str = "AUTO") -> bool:
         """Cria ID, salva snapshot imediato e coloca a peça na fila de inspeção."""
+        if getattr(self, 'roi_editor_active', False) or getattr(self, 'camera_focus_cycle_active', False):
+            return False
+        if not self._current_shift_allowed():
+            return False
         if self._is_emergency_inspection_blocked():
             return False
 
@@ -4520,6 +4544,13 @@ class CameraServiceMixin:
 
     def _capture_and_queue_inspection_job(self, track_id, piece_id, model: str, turno: str, mode_label: str = "AUTO") -> None:
         """Captura o frame após o tempo configurado e só então entra na fila da inspeção."""
+        if not self._current_shift_allowed():
+            self.queued_track_ids.discard(track_id)
+            track = self.object_tracks.get(track_id)
+            if track is not None:
+                track["queued"] = False
+            return
+        turno = self.selected_turno.get()
         if self._is_emergency_inspection_blocked():
             try:
                 self.queued_track_ids.discard(track_id)
@@ -4872,6 +4903,8 @@ class CameraServiceMixin:
 
 
     def _recover_camera_async(self, reason: str = ""):
+        if getattr(self, 'camera_focus_cycle_active', False):
+            return
         """Recupera a câmera em segundo plano com backoff progressivo.
 
         Garantias:
@@ -5228,6 +5261,9 @@ class CameraServiceMixin:
 
 
     def _update_preview(self):
+        if getattr(self, 'camera_focus_restart_in_progress', False):
+            self.preview_after_id = self.root.after(100, self._update_preview)
+            return
         preview_started = time.perf_counter()
         preview_stage_name = "inicio"
         preview_piece_id = getattr(self, "last_result_panel_piece_id", None)

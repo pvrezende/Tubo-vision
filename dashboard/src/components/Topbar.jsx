@@ -64,10 +64,10 @@ export default function Topbar({
             }
             aria-label="Filtrar dashboard por turno"
           >
-            <option value="AUTO">AUTO</option>
-            <option value="1">1º turno</option>
-            <option value="2">2º turno</option>
-            <option value="3">3º turno</option>
+            <option value="AUTO">Todos os turnos</option>
+            <option value="1">1º · 07:00–15:20</option>
+            <option value="2">2º · 15:20–23:27</option>
+            <option value="3">3º · 23:27–07:00</option>
           </select>
         </div>
 

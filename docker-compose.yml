@@ -1,16 +1,53 @@
 services:
+  db:
+    image: mysql:8.0
+    container_name: capilar-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: capilar_inspecao
+      MYSQL_USER: capilar
+      MYSQL_PASSWORD: capilar123
+    ports:
+      - "3307:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+    command:
+      - "--default-authentication-plugin=mysql_native_password"
+    healthcheck:
+      test:
+        - CMD
+        - mysqladmin
+        - ping
+        - -h
+        - localhost
+        - -u
+        - root
+        - -proot
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: always
+
   api:
-    build: ./api
+    build:
+      context: .
+      dockerfile: api/Dockerfile
     container_name: capilar-api
     env_file:
       - ./api/.env
     environment:
+      DB_HOST: db
+      DB_PORT: "3306"
       BACKEND_MIDDLEWARE_URL: http://middleware:8001
       API_PROXY_TARGET: http://middleware:8001
       VITE_WS_PROXY_TARGET: http://middleware:8001
       VITE_API_URL: http://middleware:8001
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
-      - "8002:8000"
+      - "8000:8000"
     volumes:
       - ./dashboard:/app/dashboard:ro
       - ./evidencias:/app/evidencias
@@ -18,10 +55,9 @@ services:
     restart: always
 
   middleware:
-    build: ./backend-middleware
+    image: python:3.12-slim
     container_name: capilar-middleware
-    env_file:
-      - ./api/.env
+    working_dir: /app
     ports:
       - "8001:8001"
     environment:
@@ -34,8 +70,16 @@ services:
       API_PROXY_TARGET: http://api:8000
       BACKEND_API_URL: http://api:8000
 
+      DATABASE_URL: mysql+pymysql://root:root@db:3306/capilar_inspecao
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: capilar_inspecao
       SERIAL_AUTO_CONNECT: "false"
     depends_on:
+      db:
+        condition: service_healthy
       api:
         condition: service_started
     volumes:
@@ -43,6 +87,9 @@ services:
       - ./evidencias:/app/evidencias
       - ./ai_module/evidences:/app/ai_module/evidences
       - ./ai_module/configs:/app/ai_module/configs:ro
+    command: >
+      sh -c "pip install --no-cache-dir -r requirements.txt &&
+             python -m uvicorn main:app --host 0.0.0.0 --port 8001"
     restart: always
 
   dashboard:
@@ -80,4 +127,5 @@ services:
     restart: always
 
 volumes:
+  dbdata:
   dashboard_node_modules:

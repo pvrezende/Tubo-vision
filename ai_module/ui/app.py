@@ -30,10 +30,13 @@ from vision.model_registry import ModelRegistry
 from utils.logger import logger, configure_logger
 from utils.thread_monitor import ThreadMonitor
 
+from services.shift_service import ShiftServiceMixin
+
 from services import (
     UIServiceMixin,
     SettingsServiceMixin,
     CameraServiceMixin,
+    FocusServiceMixin,
     SerialServiceMixin,
     USBMonitorServiceMixin,
     HeartbeatServiceMixin,
@@ -42,6 +45,8 @@ from services import (
 
 
 class TuboVisionApp(
+    ShiftServiceMixin,
+    FocusServiceMixin,
     UIServiceMixin,
     SettingsServiceMixin,
     CameraServiceMixin,
@@ -294,6 +299,7 @@ class TuboVisionApp(
         self.selected_model.trace_add("write", lambda *_: self._on_selected_model_changed_safe())
         self.selected_model.trace_add("write", lambda *_: self._refresh_reference_count())
         self.selected_turno = tk.StringVar(value="1")
+        self.shift_status_var = tk.StringVar(value="Turno automático por horário")
 
         self.status_var = tk.StringVar(value="Pronto")
         self.result_var = tk.StringVar(value="Sem inspeção")
@@ -844,6 +850,7 @@ class TuboVisionApp(
 
         phase_started = time.perf_counter()
         self._start_heartbeat_loop()
+        self.root.after(500, self._shift_tick)
         self._startup_phase_timings["start_heartbeat_loop"] = (
             time.perf_counter() - phase_started
         ) * 1000.0

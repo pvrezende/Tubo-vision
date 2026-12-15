@@ -13,7 +13,7 @@ def _env(name: str, default: str) -> str:
 
 @pytest.fixture(scope="session")
 def api_base() -> str:
-    return _env("TV_API_BASE", "http://localhost:8002")
+    return _env("TV_API_BASE", "http://localhost:8000")
 
 
 @pytest.fixture(scope="session")
@@ -71,8 +71,8 @@ def ensure_services_up(
     dashboard_base: str,
     check_dashboard: bool,
 ) -> None:
-    assert _wait_http_ok(f"{api_base}/api/health", timeout_s=90), (
-        f"API indisponivel em {api_base}/api/health. "
+    assert _wait_http_ok(f"{api_base}/health", timeout_s=90), (
+        f"API indisponivel em {api_base}/health. "
         "Se a API roda em Docker, suba com docker compose up -d db api."
     )
     assert _wait_http_ok(f"{middleware_base}/health", timeout_s=90), (

@@ -51,7 +51,7 @@ inspection:
 
 api:
   enabled: true
-  base_url: "http://localhost:8002/api/inspections"
+  base_url: "http://localhost:8000/api/inspections"
   timeout_sec: 2.5
   turno: "1"
   source_mode: "ONLINE"

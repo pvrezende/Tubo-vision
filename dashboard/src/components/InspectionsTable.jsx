@@ -1,3 +1,5 @@
+import EvidencePreview, { EvidenceThumbnail } from './EvidencePreview'
+import {getInspectionPage} from '../api'
 import React, {
   useCallback,
   useEffect,
@@ -793,10 +795,17 @@ export default function InspectionsTable({
   resetAt = '',
 }) {
   const [inspections, setInspections] = useState([])
+  const [selectedSide, setSelectedSide] = useState('')
+  const [selectedResult, setSelectedResult] = useState('')
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({total: 0, pages: 1})
+  const requestVersion = useRef(0)
+  useEffect(() => { setPage(1) }, [date, turno, selectedModel, resetAt, selectedSide, selectedResult])
   const [instanceNameMap, setInstanceNameMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null)
   const [selectedInspection, setSelectedInspection] = useState(null)
+  const [evidencePreview, setEvidencePreview] = useState(null)
 
   const wsRef = useRef(null)
   const wsRetryRef = useRef(0)
@@ -839,56 +848,15 @@ export default function InspectionsTable({
   }, [])
 
   const loadInspections = useCallback(async () => {
-    if (loadingRequestRef.current) {
-      return
-    }
-
+    const version = ++requestVersion.current
     loadingRequestRef.current = true
 
     try {
-      const data = await getInspectionsConsolidated(
-        500,
-        '',
-        240
-      )
-
-      const filtered = filterInspections(data, {
-        date,
-        turno,
-        model: selectedModel,
-        resetAfter: resetAt,
-      })
-
-      const sorted = [...filtered].sort((a, b) => {
-        const timeA = new Date(
-          getInspectionTimestamp(a) || 0
-        ).getTime()
-
-        const timeB = new Date(
-          getInspectionTimestamp(b) || 0
-        ).getTime()
-
-        const safeTimeA =
-          Number.isFinite(timeA)
-            ? timeA
-            : 0
-
-        const safeTimeB =
-          Number.isFinite(timeB)
-            ? timeB
-            : 0
-
-        return safeTimeB - safeTimeA
-      })
-
-      if (mountedRef.current) {
-        setInspections(
-          sorted.slice(
-            0,
-            MAX_VISIBLE_INSPECTIONS
-          )
-        )
-
+      const data = await getInspectionPage({date, page, side: selectedSide, model: selectedModel, turno, resetAt, result: selectedResult})
+      if (mountedRef.current && version === requestVersion.current) {
+        setInspections(data.items)
+        setPagination({total: data.total, pages: data.pages, sides: data.sides || []})
+        if (data.page !== page) setPage(data.page)
         setLastUpdatedAt(new Date())
       }
     } catch (error) {
@@ -906,6 +874,9 @@ export default function InspectionsTable({
   }, [
     date,
     resetAt,
+    selectedSide,
+    selectedResult,
+    page,
     selectedModel,
     turno,
   ])
@@ -936,7 +907,7 @@ export default function InspectionsTable({
 
     try {
       const ws = new WebSocket(
-        `${protocol}://${host}:8002/ws/global`
+        `${protocol}://${host}:8000/ws/global`
       )
 
       wsRef.current = ws
@@ -1069,7 +1040,7 @@ export default function InspectionsTable({
 
   const tableInformation = useMemo(() => {
     const information = [
-      `Últimas ${inspections.length} inspeções`,
+      `Página ${page} de ${pagination.pages} · ${pagination.total} testes · mais recentes primeiro`,
     ]
 
     if (selectedModel) {
@@ -1094,6 +1065,8 @@ export default function InspectionsTable({
 
     return information
   }, [
+    page,
+    pagination,
     inspections.length,
     lastUpdatedAt,
     resetAt,
@@ -1101,62 +1074,7 @@ export default function InspectionsTable({
   ])
 
   function openEvidencePreview(imageUrl, insp = {}) {
-    const previewWindow = window.open('', '_blank')
-
-    if (!previewWindow) {
-      return
-    }
-
-    const itemId = String(insp.item_id || 'Evidência')
-      .replace(/[<>&"']/g, '')
-    const safeImageUrl = String(imageUrl || '')
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-
-    previewWindow.document.open()
-    previewWindow.document.write(`
-      <!doctype html>
-      <html lang="pt-BR">
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>Evidência ${itemId}</title>
-          <style>
-            * { box-sizing: border-box; }
-            html, body { margin: 0; min-height: 100%; background: #0f172a; }
-            body {
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              justify-content: center;
-              gap: 14px;
-              padding: 18px;
-              color: #e2e8f0;
-              font-family: Arial, sans-serif;
-            }
-            h1 { margin: 0; font-size: 18px; text-align: center; }
-            img {
-              display: block;
-              max-width: 100%;
-              max-height: calc(100vh - 90px);
-              width: auto;
-              height: auto;
-              object-fit: contain;
-              background: #ffffff;
-              border-radius: 10px;
-              box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35);
-            }
-          </style>
-        </head>
-        <body>
-          <h1>Evidência da inspeção ${itemId}</h1>
-          <img src="${safeImageUrl}" alt="Evidência da inspeção ${itemId}" />
-        </body>
-      </html>
-    `)
-    previewWindow.document.close()
+    setEvidencePreview({ imageUrl, itemId: insp.item_id || 'Evidência' })
   }
 
   function renderEvidenceButton(insp) {
@@ -1181,15 +1099,21 @@ export default function InspectionsTable({
 
     if (imageUrl) {
       return (
+        <div className="evidence-cell">
+          {normalizeStatus(insp.capilar_result || insp.resultado) === 'REPROVADO' && (
+            <EvidenceThumbnail src={imageUrl} itemId={insp.item_id}
+              onClick={() => openEvidencePreview(imageUrl, insp)} />
+          )}
         <button
           type="button"
           className="evidence-link"
-          title="Abrir evidência desta inspeção em uma nova aba"
+          title="Abrir evidência nesta tela"
           aria-label={`Abrir evidência do item ${insp.item_id || ''}`}
           onClick={() => openEvidencePreview(imageUrl, insp)}
         >
           Ver evidência
         </button>
+        </div>
       )
     }
 
@@ -1216,6 +1140,36 @@ export default function InspectionsTable({
       className="inspections-table"
       aria-label="Inspeções visuais em tempo real"
     >
+      <div style={{display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 10}}>
+        {(pagination.sides || []).map(item => <div key={item.side}>
+          <strong>Lado {item.side}: {item.total} testes</strong>{' · '}
+          Último: {String(item.latest).replace('T', ' ')}{' · '}
+          <button onClick={() => setPage(item.first_page)}>Ir ao último {item.side} — página {item.first_page}</button>
+        </div>)}
+      </div>
+      <div className="inspection-query-filters">
+      <label>
+        Lado consultado:{' '}
+        <select value={selectedSide} onChange={event => {setInspections([]); setSelectedSide(event.target.value)}}>
+          <option value="">Todos os lados — ordem de horário</option>
+          <option value="A">Lado A — Linha 1</option>
+          <option value="B">Lado B — Linha 2</option>
+        </select>
+      </label>
+      <label>
+        Resultado:
+        <select value={selectedResult} onChange={event => {requestVersion.current++; setInspections([]); setPage(1); setSelectedResult(event.target.value)}}>
+          <option value="">Todos os resultados</option>
+          <option value="APROVADO">Somente aprovados</option>
+          <option value="REPROVADO">Somente reprovados</option>
+        </select>
+      </label>
+      </div>
+      <div style={{display: 'flex', gap: 12, alignItems: 'center', marginBottom: 10}}>
+        <button disabled={page <= 1} onClick={() => setPage(p => p-1)}>Anterior</button>
+        <span>Página {page} de {pagination.pages} · {pagination.total} testes</span>
+        <button disabled={page >= pagination.pages} onClick={() => setPage(p => p+1)}>Próxima</button>
+      </div>
       <div className="panel-header">
         <div className="panel-title">
           <h2>
@@ -1413,6 +1367,9 @@ export default function InspectionsTable({
           </div>
         )}
       </div>
+
+      {evidencePreview && <EvidencePreview evidence={evidencePreview}
+        onClose={() => setEvidencePreview(null)} />}
 
       {selectedInspection && (
         <div

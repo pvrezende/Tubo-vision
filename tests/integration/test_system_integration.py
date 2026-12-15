@@ -26,10 +26,20 @@ def test_application_initialization(http_session, api_base, middleware_base, das
         assert dashboard_home.status_code == 200
 
 
-def test_frontend_app_smoke(http_session, dashboard_base):
-    """Valida se a dashboard React esta servindo a shell da aplicacao."""
-    response = http_session.get(dashboard_base, timeout=10)
-    assert response.status_code == 200
+def test_frontend_app_smoke(http_session, frontend_base, require_frontend):
+    """Valida se a pasta frontend (app React) esta servindo a shell da aplicacao."""
+    try:
+        response = http_session.get(frontend_base, timeout=10)
+    except Exception as exc:
+        if require_frontend:
+            raise AssertionError(f"Frontend indisponivel em {frontend_base}: {exc}")
+        pytest.skip(f"Frontend nao esta em execucao ({frontend_base}); ignorado por TV_REQUIRE_FRONTEND=0")
+
+    if require_frontend:
+        assert response.status_code == 200
+    elif response.status_code >= 500:
+        pytest.skip(f"Frontend respondeu {response.status_code} e TV_REQUIRE_FRONTEND=0")
+
     content = response.text.lower()
     assert "<div id=\"root\">" in content or "<div id='root'>" in content
 

@@ -238,6 +238,8 @@ class SerialServiceMixin:
 
     def _toggle_reject_hand_shortcut(self):
         """Liga/desliga o acionamento físico do braço NG direto pela tela principal."""
+        if not self._require_admin():
+            return
         try:
             self.reject_hand_enabled_var.set(not self._is_reject_hand_enabled())
         except Exception:

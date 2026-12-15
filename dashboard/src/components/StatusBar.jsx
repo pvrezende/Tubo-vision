@@ -1,73 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
 
-const DEFAULT_SHIFTS = {
-  shift1: '06:00-14:00',
-  shift2: '14:00-22:00',
-  shift3: '22:00-06:00',
-}
-
-function parseInterval(interval = '') {
-  const [start = '00:00', end = '00:00'] = String(interval).split('-')
-
-  const toMinutes = (value) => {
-    const [hours = '0', minutes = '0'] = String(value).split(':')
-    const total = Number(hours) * 60 + Number(minutes)
-
-    return Number.isFinite(total) ? total : 0
-  }
-
-  return [toMinutes(start), toMinutes(end)]
-}
-
-function loadShiftConfig() {
-  try {
-    const stored = window.localStorage.getItem('shiftConfig')
-
-    if (!stored) {
-      return DEFAULT_SHIFTS
-    }
-
-    const parsed = JSON.parse(stored)
-
-    return {
-      shift1: parsed?.shift1 || DEFAULT_SHIFTS.shift1,
-      shift2: parsed?.shift2 || DEFAULT_SHIFTS.shift2,
-      shift3: parsed?.shift3 || DEFAULT_SHIFTS.shift3,
-    }
-  } catch (error) {
-    console.error('Erro ao carregar configuração de turnos:', error)
-    return DEFAULT_SHIFTS
-  }
-}
-
-function determineTurno(now = new Date()) {
-  const config = loadShiftConfig()
-  const currentMinutes = now.getHours() * 60 + now.getMinutes()
-
-  const intervals = [
-    config.shift1,
-    config.shift2,
-    config.shift3,
-  ].map(parseInterval)
-
-  for (let index = 0; index < intervals.length; index += 1) {
-    const [start, end] = intervals[index]
-
-    if (end <= start) {
-      if (currentMinutes >= start || currentMinutes < end) {
-        return String(index + 1)
-      }
-
-      continue
-    }
-
-    if (currentMinutes >= start && currentMinutes < end) {
-      return String(index + 1)
-    }
-  }
-
-  return '1'
-}
+import {ELGIN_SHIFTS, determineElginShift} from '../productionShifts'
+const loadShiftConfig = () => ELGIN_SHIFTS
+const determineTurno = determineElginShift
 
 function normalizeStatusText(status) {
   const text = String(status || '').trim()
