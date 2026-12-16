@@ -19,7 +19,6 @@ import {
   getHourly,
   getInspectionsConsolidated,
   getSummary,
-  getActiveLineCount,
   getOperationalDashboard,
   getRuntimeLines,
 } from '../api'
@@ -325,11 +324,7 @@ function VisionOnlyKpiCards({
     kpis.visao_eficiencia ??
     (totalTestados > 0 ? (okVisao / totalTestados) * 100 : 0)
   )
-  const linhasAtivas = Number(
-    operational?.kpis?.online_lines ??
-    kpis.linhas_ativas ??
-    0
-  )
+  const linhasAtivas = runtimeLines.filter(line => line.online).length
 
   const lines = Array.isArray(runtimeLines) ? runtimeLines : []
   const onlineLine = lines.find((line) => line.online) || lines[0] || {}
@@ -588,6 +583,21 @@ export default function DashboardPage({ goSettings }) {
   useState('overview')
   const lastSyncRef = useRef(new Date())
   const refreshSeqRef = useRef(0)
+  const inFlight = useRef(null)
+
+  // As linhas continuam atualizando mesmo durante consultas longas do histórico.
+  useEffect(() => {
+    let stopped = false
+    let timer
+    async function pollLines() {
+      const lines = await getRuntimeLines()
+      if (stopped) return
+      setRuntimeLines(lines)
+      timer = setTimeout(pollLines, 2000)
+    }
+    pollLines()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [])
   const wsRef = useRef(null)
   const wsRetryRef = useRef(0)
   const wsRetryTimerRef = useRef(null)
@@ -644,7 +654,11 @@ export default function DashboardPage({ goSettings }) {
     const detectedTurno = determineTurno()
     const apiTurno = currentTurno || 'todos'
 
+    // Eventos de inspeção e o temporizador podem chegar antes da resposta.
+    const key = JSON.stringify([currentDate, apiTurno, selectedModel, resetAt])
+    if (inFlight.current?.key === key && inFlight.current.seq === refreshSeqRef.current) return
     const seq = ++refreshSeqRef.current
+    inFlight.current = {key, seq}
     setLoading(true)
 
     try {
@@ -658,16 +672,13 @@ export default function DashboardPage({ goSettings }) {
         summary,
         hourly,
         inspections,
-        linhasAtivas,
         systemModel,
         visionState,
         operational,
-        runtime,
       ] = await Promise.all([
         getSummary(currentDate, apiTurno, '', effectiveModel),
         getHourly(currentDate, apiTurno, '', effectiveModel),
         getInspectionsConsolidated(500, '', 240),
-        getActiveLineCount(),
         getCurrentModelFromSystem(),
         getCurrentVisionState(),
         getOperationalDashboard({
@@ -675,7 +686,6 @@ export default function DashboardPage({ goSettings }) {
           turno: currentTurno || 'todos',
           model: effectiveModel,
         }),
-        getRuntimeLines(),
       ])
 
       if (seq !== refreshSeqRef.current) return
@@ -684,14 +694,7 @@ export default function DashboardPage({ goSettings }) {
         ? operational
         : { kpis: {}, current: {}, lines: [] }
 
-      const safeRuntimeLines = Array.isArray(runtime)
-        ? runtime
-        : Array.isArray(safeOperational.lines)
-          ? safeOperational.lines
-          : []
-
       setOperationalData(safeOperational)
-      setRuntimeLines(safeRuntimeLines)
 
       const safeVisionState = visionState && typeof visionState === 'object'
         ? visionState
@@ -766,7 +769,6 @@ export default function DashboardPage({ goSettings }) {
       normalizedKpis.eficiencia = normalizedKpis.visao_eficiencia
       normalizedKpis.linhas_ativas = Number(
         operationalKpis.online_lines ??
-        linhasAtivas ??
         summary.linhas_ativas ??
         0
       )
@@ -808,11 +810,12 @@ export default function DashboardPage({ goSettings }) {
       setStatus('ERRO DE COMUNICAÇÃO COM API')
       setStatusColor(UI.colors.danger)
     } finally {
+      if (inFlight.current?.seq === seq) inFlight.current = null
       if (seq === refreshSeqRef.current) {
         setLoading(false)
       }
     }
-  }, [autoTurno, date, selectedModel, turnoFilter])
+  }, [autoTurno, date, selectedModel, turnoFilter, resetAt])
 
   const connectGlobalWs = useCallback((currentDate) => {
     if (!wsMountedRef.current) return
@@ -844,8 +847,6 @@ export default function DashboardPage({ goSettings }) {
 
           if (eventosValidos.includes(data.type)) {
             refresh({ date: currentDate })
-            setStatus(`NOVA ATUALIZAÇÃO: ${new Date().toLocaleTimeString()}`)
-            setStatusColor(UI.colors.primary)
           }
         } catch (err) {
           console.error('Erro ao processar mensagem WS:', err)
@@ -1255,7 +1256,7 @@ export default function DashboardPage({ goSettings }) {
 
                     <span>
                       {Number(
-                        kpis.linhas_ativas ?? 0
+                        safeRuntimeLines.filter(line => line.online).length
                       ).toLocaleString('pt-BR')}
                     </span>
                   </span>

@@ -176,8 +176,10 @@ async function fetchJson(path, useMiddleware = false) {
     throw new Error('MIDDLEWARE_BACKOFF');
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), path === '/api/runtime/lines' ? 5000 : 30000);
   try {
-    const res = await fetch(buildUrl(path, useMiddleware));
+    const res = await fetch(buildUrl(path, useMiddleware), {cache: 'no-store', signal: controller.signal});
 
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} em ${path}`);
@@ -187,13 +189,15 @@ async function fetchJson(path, useMiddleware = false) {
       markMiddlewareOnline();
     }
 
-    return res.json();
+    return await res.json();
   } catch (err) {
     if (useMiddleware) {
       markMiddlewareOffline();
     }
 
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

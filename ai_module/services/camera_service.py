@@ -1299,6 +1299,9 @@ class CameraServiceMixin:
         Regra solicitada: com range ativo, aprova somente dentro do intervalo.
         Ex.: 70% a 78% => 69.9% reprova e 78.1% também reprova.
         """
+        if getattr(result, "geometry_veto", ""):
+            result.approved = False
+            return result
         model_name = str(getattr(result, "model_name", None) or self.selected_model.get() or "").strip()
         enabled, min_pct, max_pct = self._get_confidence_range_settings(model_name)
         confidence_pct = self._get_result_confidence_pct(result)

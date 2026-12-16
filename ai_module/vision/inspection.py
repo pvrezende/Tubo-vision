@@ -62,9 +62,45 @@ class InspectionResult:
     evidence_path: str | None
     item_id: str | None = None
     external_item_id: str | None = None
+    geometry_veto: str = ""
 
     def to_dict(self):
         return asdict(self)
+
+
+def crosses_coil_center(image, silhouette):
+    """Detecta um trecho claro e retilíneo atravessando o miolo escuro do 2517."""
+    x, y, w, h = cv2.boundingRect(silhouette)
+    if min(w, h) < 24:
+        return False
+    mask = cv2.copyMakeBorder(silhouette[y:y+h, x:x+w], 1, 1, 1, 1, cv2.BORDER_CONSTANT)
+    mask = (mask > 127).astype(np.uint8)
+    _, radius, _, (cx, cy) = cv2.minMaxLoc(cv2.distanceTransform(mask, cv2.DIST_L2, 5))
+    if radius < 0.25 * min(w, h):
+        # Uma espira com contorno interrompido não tem o miolo preenchido.
+        cv2.fillConvexPoly(mask, cv2.convexHull(cv2.findNonZero(mask)), 1)
+        _, radius, _, (cx, cy) = cv2.minMaxLoc(cv2.distanceTransform(mask, cv2.DIST_L2, 5))
+    if radius < 12:
+        return False
+    gray = cv2.cvtColor(image[y:y+h, x:x+w], cv2.COLOR_BGR2GRAY)
+    yy, xx = np.ogrid[:h, :w]
+    core = (xx-cx+1)**2 + (yy-cy+1)**2 <= (0.70 * radius)**2
+    background = np.median(gray[core])
+    # Procura uma faixa clara com fundo escuro dos dois lados. Uma reta e
+    # sua inversa são equivalentes, portanto meia volta cobre toda orientação.
+    angle = np.deg2rad(np.arange(0, 180, 2, dtype=np.float32))[:, None, None]
+    along = np.linspace(-0.52, 0.52, 27, dtype=np.float32)[None, None, :]
+    offset = np.linspace(-0.66, 0.66, 67, dtype=np.float32)[None, :, None]
+    dx, dy = np.cos(angle), np.sin(angle)
+    mx = cx - 1 + radius * (along * dx - offset * dy)
+    my = cy - 1 + radius * (along * dy + offset * dx)
+    samples = cv2.remap(gray, mx.reshape(-1, 27), my.reshape(-1, 27),
+                        cv2.INTER_LINEAR).reshape(mx.shape)
+    # Compara a reta com duas paralelas a 10% do raio de distância.
+    center = samples[:, 5:-5]
+    sides = np.maximum(samples[:, :-10], samples[:, 10:])
+    support = (center >= background + 32) & (center.astype(np.int16) - sides >= 22)
+    return bool(np.any(support.sum(axis=2) >= 18))
 
 
 class Inspector:
@@ -205,6 +241,9 @@ class Inspector:
         confiança operacional ficar dentro do intervalo salvo para aquele modelo.
         Ex.: 70% a 78% => abaixo de 70 reprova e acima de 78 também reprova.
         """
+        if getattr(result, "geometry_veto", ""):
+            result.approved = False
+            return result
         settings = self._load_inspection_settings()
         model = str(getattr(result, "model_name", "") or "").strip()
         item = None
@@ -639,6 +678,9 @@ class Inspector:
         if best_result.item_id:
             best_result.reasons.append(f"item_id:{best_result.item_id}")
 
+        if model_name == "2517" and crosses_coil_center(roi_current, cur_mask):
+            best_result.geometry_veto = "2517: possível ponta torta cruzando o centro da espira"
+            best_result.reasons.insert(0, best_result.geometry_veto)
         best_result = self._apply_saved_confidence_range(best_result)
         best_result = self._normalize_approved_reasons(best_result)
 
@@ -2901,6 +2943,8 @@ class Inspector:
 
     def _main_reason_for_evidence(self, reasons: list[str] | None) -> str:
         """Escolhe um motivo curto para aparecer no painel e na evidência."""
+        if reasons and reasons[0].startswith("2517:"):
+            return reasons[0]
         for reason in reversed(reasons or []):
             if isinstance(reason, str) and reason.startswith("range_modelo_"):
                 return reason[:100]
