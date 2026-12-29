@@ -2,11 +2,13 @@
 
 Inspeção visual e geométrica de capilares em duas esteiras. A linha 1 corresponde ao **lado A** e a linha 2 ao **lado B**. Cada janela usa sua própria câmera e pode operar com um modelo diferente.
 
-| Preciso de ajuda para… | Guia |
-| --- | --- |
-| Iniciar o turno, conferir A e B ou encerrar a operação | [Manual do operador](docs/manuais/operador.md) |
-| Preparar um PC novo e criar o atalho | [Manual de instalação](docs/manuais/instalacao.md) |
-| Diagnosticar falhas, verificar a cópia ou recuperar o catálogo | [Manual de manutenção e recuperação](docs/manuais/manutencao.md) |
+## Manuais ilustrados · Revisão 02
+
+| Manual | PDF ilustrado | Consulta em texto |
+| --- | --- | --- |
+| Operador | [Abrir PDF · 18 páginas](docs/Manuais-TuboVision-Elgin-Rev02/01-TuboVision-Operador.pdf) | [Ler no GitHub](docs/manuais/operador.md) |
+| Instalação | [Abrir PDF · 6 páginas](docs/Manuais-TuboVision-Elgin-Rev02/02-TuboVision-Instalacao.pdf) | [Ler no GitHub](docs/manuais/instalacao.md) |
+| Manutenção e recuperação | [Abrir PDF · 7 páginas](docs/Manuais-TuboVision-Elgin-Rev02/03-TuboVision-Manutencao.pdf) | [Ler no GitHub](docs/manuais/manutencao.md) |
 
 ## Início rápido no PC já configurado
 
