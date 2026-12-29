@@ -419,7 +419,7 @@ class Inspector:
     def _normalized_variants(self, norm: np.ndarray) -> list[tuple[str, np.ndarray]]:
         return metric_normalized_variants(norm, canvas_size=192)
 
-    def _best_normalized_match(self, ref_features: dict, candidate_features: dict) -> dict:
+    def _best_normalized_match(self, ref_features: dict, candidate_features: dict, model_name=None) -> dict:
         return metric_best_normalized_match(ref_features, candidate_features)
 
     def _external_outline_mask(self, mask: np.ndarray) -> np.ndarray:
@@ -853,7 +853,9 @@ class Inspector:
 
         shape_similarity = max(0.0, min(1.0, float(result.score_iou or 0.0)))
         area_similarity = max(0.0, min(1.0, 1.0 - float(result.area_diff_ratio or 0.0)))
-        hu_similarity = max(0.0, min(1.0, 1.0 - min(float(result.hu_distance or 1.0), 1.0)))
+        # Distância zero é uma correspondência exata, não uma medida ausente.
+        distance = 1.0 if result.hu_distance is None else result.hu_distance
+        hu_similarity = max(0.0, min(1.0, 1.0 - min(float(distance), 1.0)))
         inlier_similarity = max(0.0, min(1.0, float(result.inlier_ratio or 0.0)))
 
         confidence = (
@@ -1231,7 +1233,7 @@ class Inspector:
         model_rect_short_short_ratio = (float(model_stats.get("rect_short_median", ref_raw_metrics.get("rect_short", 0.0))) - float(cur_raw_metrics.get("rect_short", 0.0))) / max(1.0, float(model_stats.get("rect_short_median", ref_raw_metrics.get("rect_short", 0.0))))
         model_wire_length_short_ratio = (float(model_stats.get("wire_length_median", ref_raw_metrics.get("wire_length", 0.0))) - float(cur_raw_metrics.get("wire_length", 0.0))) / max(1.0, float(model_stats.get("wire_length_median", ref_raw_metrics.get("wire_length", 0.0))))
 
-        best_norm_match = self._best_normalized_match(ref_features, candidate_features)
+        best_norm_match = self._best_normalized_match(ref_features, candidate_features, model_name)
         ref_bin = best_norm_match["ref_bin"]
         cur_bin = best_norm_match["cur_bin"]
 

@@ -9,7 +9,7 @@ from .schemas import InspectionIn
 logger = logging.getLogger(__name__)
 
 
-def forward_inspection_to_backend_middleware(payload: InspectionIn) -> None:
+def forward_inspection_to_backend_middleware(payload: InspectionIn, inspection_id: int | None = None) -> None:
     base = (BACKEND_MIDDLEWARE_URL or "").strip()
     if not base:
         logger.debug("BACKEND_MIDDLEWARE_URL não definido; inspeção não encaminhada ao backend-middleware (frontend não verá aqui).")
@@ -17,7 +17,8 @@ def forward_inspection_to_backend_middleware(payload: InspectionIn) -> None:
     url = base.rstrip("/") + "/api/capilar-results"
     try:
         import requests
-        body = payload.model_dump(mode="json")
+        body = payload.model_dump(mode='json')
+        body['inspection_id'] = inspection_id
 
         # O backend-middleware exige campos adicionais para o fluxo de timer/vazao.
         # Para manter compatibilidade com chamadas antigas, preenchemos defaults

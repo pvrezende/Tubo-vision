@@ -167,4 +167,8 @@ class CapilarResultService:
         return self.get_by_id(result_id)
 
 
-capilar_result_service = CapilarResultService()
+if os.getenv("TUBOVISION_DB") == "elgin":
+    from services.elgin_results import ElginResults
+    capilar_result_service = ElginResults()
+else:
+    capilar_result_service = CapilarResultService()

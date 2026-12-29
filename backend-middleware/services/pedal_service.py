@@ -86,4 +86,8 @@ class PedalService:
             return [self._row_to_event(r) for r in rows]
 
 
-pedal_service = PedalService()
+if os.getenv("TUBOVISION_DB") == "elgin":
+    from services.elgin_results import ElginPedal
+    pedal_service = ElginPedal()
+else:
+    pedal_service = PedalService()

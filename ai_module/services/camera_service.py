@@ -1,4 +1,5 @@
 from ._common import *
+from vision.coil_capture import capture_angle, edge_quality
 
 try:
     from utils.logger import logger
@@ -3248,7 +3249,7 @@ class CameraServiceMixin:
             # Assim, quando existir apenas uma peça boa na ROI, o gabarito é salvo
             # com a peça isolada e sem depender do box tremendo do frame atual.
             reference_object = stable_reference_objects[0]
-            reference_frame = self._build_single_piece_frame(self.current_frame, reference_object)
+            reference_frame = self._build_single_piece_frame(self.current_frame, reference_object, model)
 
             path = self.inspector.save_reference_from_frame(model, reference_frame)
             self.registry.set_selected_model(model)
@@ -4317,7 +4318,7 @@ class CameraServiceMixin:
         return current_objects
 
 
-    def _build_single_piece_frame(self, frame, piece_object: dict):
+    def _build_single_piece_frame(self, frame, piece_object: dict, model=None):
         """
         Cria um frame de inspeção contendo somente o capilar escolhido e já
         normalizado/alinhado.
@@ -4373,7 +4374,10 @@ class CameraServiceMixin:
                 angle += 90.0
 
             h, w = roi.shape[:2]
+            angle = capture_angle(contour, angle, model)
             rot_mat = cv2.getRotationMatrix2D((float(cx), float(cy)), float(angle), 1.0)
+            # Centralizar na mesma transformação evita cortar pontas junto à borda.
+            rot_mat[:, 2] += (w / 2 - cx, h / 2 - cy)
             rotated_roi = cv2.warpAffine(
                 cleaned_roi,
                 rot_mat,
@@ -4601,7 +4605,7 @@ class CameraServiceMixin:
             return
 
         try:
-            snapshot = self._build_single_piece_frame(best_frame.copy(), obj)
+            snapshot = self._build_single_piece_frame(best_frame.copy(), obj, model)
         except Exception:
             snapshot = best_frame.copy()
 
@@ -4710,21 +4714,24 @@ class CameraServiceMixin:
                         continue
 
                     current_area = float(obj.get("mask_pixels", obj.get("area_px", 0.0)) or 0.0)
-                    if (
-                        bool(obj.get("strong_presence", False))
-                        and bool(obj.get("inside_roi_margin", False))
-                        and current_area > float(track.get("best_capture_area", 0.0) or 0.0)
-                    ):
+                    if track.get("processing") or (track.get("tested") and not track.get("queued")):
+                        continue
+                    if not self._is_complete_capture_candidate(obj, track, model):
+                        continue
+                    roi = self.cfg.roi
+                    quality = edge_quality(frame[max(0, roi.y1):roi.y2, max(0, roi.x1):roi.x2], obj.get("mask"))
+                    if quality is not None and quality > track.get("best_edge_quality", -1):
                         try:
                             track["best_capture_frame"] = frame.copy()
                             track["best_capture_object"] = dict(obj)
                             if obj.get("mask") is not None:
                                 track["best_capture_object"]["mask"] = obj["mask"].copy()
                             track["best_capture_area"] = current_area
+                            track["best_edge_quality"] = quality
                         except Exception:
                             pass
 
-                    if not self._is_complete_capture_candidate(obj, track, model):
+                    if track.get("best_capture_frame") is None:
                         continue
                     if self._enqueue_inspection_job(frame, obj, model, turno, mode_label="AUTO"):
                         queued_any = True

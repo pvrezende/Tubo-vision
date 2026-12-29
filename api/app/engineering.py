@@ -69,7 +69,7 @@ def get_revision(revision: int,db: Session=Depends(get_db)):
 @router.post('')
 def save_engineering(change: EngineeringChange,db: Session=Depends(get_db)):
     # One locked registry serializes overlap validation and writes across workers.
-    row=db.query(OeeRegistry).filter(OeeRegistry.id==1).with_for_update().one()
+    row=db.query(OeeRegistry).filter(OeeRegistry.id==1).with_hint(OeeRegistry, 'WITH (UPDLOCK, HOLDLOCK)', dialect_name='mssql').with_for_update().one()
     if row.revision!=change.revision:
         raise HTTPException(409,'Cadastro atualizado por outra sessão. Recarregue antes de salvar.')
     data=json.loads(row.payload)

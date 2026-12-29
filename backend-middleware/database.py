@@ -17,10 +17,18 @@ DB_NAME = os.getenv("DB_NAME")
 DATABASE_URL = f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
 # Garantir que a URL seja construída corretamente
-print("DATABASE_URL foi construído com sucesso:", DATABASE_URL)
+
 
 # Criar o engine do SQLAlchemy
-engine = create_engine(DATABASE_URL)
+if os.getenv("TUBOVISION_DB", "mysql") != "mysql":
+    from elgin_db import elgin_url, connection_options
+    DATABASE_URL = elgin_url()
+engine = create_engine(DATABASE_URL, connect_args=connection_options() if os.getenv("TUBOVISION_DB") == "elgin" else {}, pool_pre_ping=True, hide_parameters=True)
+if engine.dialect.name == "mssql":
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        if conn.scalar(text("SELECT HAS_PERMS_BY_NAME('dbo.vazao_results','OBJECT','INSERT')")) != 1:
+            raise RuntimeError("Verificar dbo.vazao_results na Elgin")
 
 # Criar a sessão do banco de dados
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

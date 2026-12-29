@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, case, func, or_, text
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 try:
@@ -18,6 +18,7 @@ try:
 except Exception:  # pragma: no cover
     yaml = None
 
+from .dashboard_sql import dashboard_sql
 from .db import get_db
 from .production_shifts import status as production_shift_status
 from .models import Inspection, LineRuntimeStatus, MachineStatePeriod
@@ -612,13 +613,14 @@ def create_inspection(
 
     # O encaminhamento ao middleware é compatibilidade/fluxo secundário. Ele não
     # pode atrasar a confirmação da inspeção nem o WebSocket da dashboard.
+    committed_id = row.id
     def _forward_in_background() -> None:
         try:
             from .forward_to_backend_middleware import (
                 forward_inspection_to_backend_middleware,
             )
 
-            forward_inspection_to_backend_middleware(payload)
+            forward_inspection_to_backend_middleware(payload, committed_id)
         except Exception as exc:
             logger.warning(
                 "Falha leve ao encaminhar inspeção ao middleware: %s",
@@ -790,7 +792,7 @@ def dashboard_summary(
         clauses.append("lado = :lado")
         params["lado"] = side
 
-    statement = text(
+    statement = dashboard_sql(db,
         f"""
         SELECT
             COALESCE(SUM(total_aprovado), 0) AS aprovado,
@@ -847,7 +849,7 @@ def dashboard_hourly(
         clauses.append("lado = :lado")
         params["lado"] = side
 
-    statement = text(
+    statement = dashboard_sql(db,
         f"""
         SELECT
             hora,
@@ -1224,7 +1226,7 @@ def dashboard_operational(
         clauses.append("lado = :lado")
         params["lado"] = side
 
-    summary_statement = text(
+    summary_statement = dashboard_sql(db,
         f"""
         SELECT
             COALESCE(SUM(total_testado), 0) AS total,
@@ -1300,7 +1302,7 @@ def dashboard_operational(
         latest_clauses.append("side = :side")
         latest_params["side"] = side
 
-    latest_statement = text(
+    latest_statement = dashboard_sql(db,
         f"""
         SELECT
             modelo,
@@ -1414,7 +1416,7 @@ def dashboard_quality(
         clauses.append("lado = :lado")
         params["lado"] = side
 
-    summary_statement = text(
+    summary_statement = dashboard_sql(db,
         f"""
         SELECT
             COALESCE(SUM(total_testado), 0) AS total,
@@ -1484,7 +1486,7 @@ def dashboard_quality(
         failure_clauses.append("lado = :lado")
         failure_params["lado"] = side
 
-    failure_statement = text(
+    failure_statement = dashboard_sql(db,
         f"""
         SELECT
             CASE
@@ -1497,7 +1499,13 @@ def dashboard_quality(
             SUM(total_reprovado) AS count
         FROM vw_dashboard_motivos_reprovacao
         WHERE {' AND '.join(failure_clauses)}
-        GROUP BY reason
+        GROUP BY CASE
+                WHEN categoria_falha <> 'SEM_CATEGORIA'
+                    THEN categoria_falha
+                WHEN motivo_falha <> 'SEM_MOTIVO_INFORMADO'
+                    THEN motivo_falha
+                ELSE 'NAO_CLASSIFICADO'
+            END
         ORDER BY count DESC, reason
         """
     )
@@ -1506,7 +1514,7 @@ def dashboard_quality(
         failure_params,
     ).mappings().all()
 
-    ranking_statement = text(
+    ranking_statement = dashboard_sql(db,
         f"""
         SELECT
             modelo,
@@ -1517,7 +1525,7 @@ def dashboard_quality(
         WHERE {' AND '.join(clauses)}
         GROUP BY modelo
         ORDER BY
-            (COALESCE(SUM(total_reprovado), 0) / NULLIF(SUM(total_testado), 0)) DESC,
+            (1.0 * COALESCE(SUM(total_reprovado), 0) / NULLIF(SUM(total_testado), 0)) DESC,
             ng DESC,
             modelo
         """
@@ -1638,7 +1646,7 @@ def dashboard_line_comparison(
         clauses.append("turno = :turno")
         params["turno"] = str(turno)
 
-    statement = text(
+    statement = dashboard_sql(db,
         f"""
         SELECT
             lado AS side,
@@ -2127,7 +2135,7 @@ def apply_automatic_unjustified_stop_reasons(
         db.query(MachineStatePeriod)
         .filter(
             MachineStatePeriod.state == "MAQUINA_PARADA",
-            MachineStatePeriod.reason_pending.is_(True),
+            MachineStatePeriod.reason_pending == True,
             MachineStatePeriod.stop_reason.is_(None),
             MachineStatePeriod.started_at <= cutoff,
         )

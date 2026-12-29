@@ -434,7 +434,7 @@ def pedal_start(req: PedalStartRequest):
     # tenta associar a um resultado recém-criado (janela de 30s)
     assoc_result_id = None
     try:
-        recent = capilar_result_service.get_all()
+        recent = capilar_result_service.get_all(limit=1) if os.getenv('TUBOVISION_DB') == 'elgin' else capilar_result_service.get_all()
         if recent:
             latest = recent[0]
             # se o resultado foi criado nos últimos 30s, associe

@@ -179,6 +179,8 @@ def create_capilar_result(payload: CapilarResultIn):
 
     try:
         result = capilar_result_service.create(payload)
+        if os.getenv('TUBOVISION_DB') == 'elgin' and payload.inspection_id is None:
+            return CapilarResultOut.model_validate(result)
 
         # inicia o timer de fluxo para o novo resultado (serviço compartilhado)
         flow_timer_start(result.id)
@@ -194,7 +196,8 @@ def create_capilar_result(payload: CapilarResultIn):
         broadcast_new_result(_result_to_ws_payload(result))
 
         # notifica a API principal para atualizar capilar_result na inspeção correspondente (FIFO)
-        _notify_main_api_capilar_result(resultado, turno=payload.turno)
+        if os.getenv('TUBOVISION_DB') != 'elgin':
+            _notify_main_api_capilar_result(resultado, turno=payload.turno)
 
         return CapilarResultOut.model_validate(result)
     except ValueError as e:

@@ -1,0 +1,5 @@
+*
+!api/app/**
+!api/requirements-api.txt
+!backend-middleware/requirements.txt
+!ai_module/vision/shift_schedule.py

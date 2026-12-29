@@ -53,6 +53,15 @@ class ConfidenceRangeTests(unittest.TestCase):
                     result = ui._apply_confidence_range_to_result(self.result(previous))
                     self.assertEqual(result.approved, expected)
 
+    def test_bent_tip_overrides_in_range_confidence(self):
+        result = self.result(True)
+        result.geometry_veto = "2517: ponta torta"
+        self.inspector._rank = lambda result: 0.85
+        self.assertFalse(self.inspector._apply_saved_confidence_range(result).approved)
+        result.approved = True
+        ui = object.__new__(CameraServiceMixin)
+        self.assertFalse(ui._apply_confidence_range_to_result(result).approved)
+
     def test_calculated_confidence_passes_saved_59_to_95_interval(self):
         self.settings["confidence_ranges_by_model"]["2517"].update(min_pct=59, max_pct=95)
         self.save_settings()

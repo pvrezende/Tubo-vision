@@ -4,6 +4,10 @@ from typing import List, Optional
 
 
 class CapilarResultIn(BaseModel):
+    inspection_id: Optional[int] = None
+    instance_id: Optional[str] = None
+    side: Optional[str] = None
+    model_name: Optional[str] = None
     model_config = ConfigDict(protected_namespaces=())
 
     """Payload de entrada: resultado de inspeção capilar (igual ao POST /api/inspections)."""

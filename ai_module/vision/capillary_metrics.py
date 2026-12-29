@@ -508,18 +508,27 @@ def area_diff_ratio(a: np.ndarray, b: np.ndarray) -> float:
     return abs(area_a - area_b) / max(1.0, area_a)
 
 
-def hu_distance(a: np.ndarray, b: np.ndarray) -> float:
+def hu_distance(a: np.ndarray, b: np.ndarray, *, stabilize_noise=True) -> float:
+    if not np.any(a) or not np.any(b):
+        return 1.0
     def _hu(mask: np.ndarray) -> np.ndarray:
         moments = cv2.moments((mask > 0).astype("uint8") * 255)
-        hu = cv2.HuMoments(moments).flatten()
-        return -np.sign(hu) * np.log10(np.abs(hu) + 1e-12)
+        return cv2.HuMoments(moments).flatten()
 
     ha = _hu(a)
     hb = _hu(b)
-    return float(np.linalg.norm(ha - hb) / 10.0)
+    eps = 1e-12
+    delta = -np.sign(ha) * np.log10(np.abs(ha) + eps) + np.sign(hb) * np.log10(np.abs(hb) + eps)
+    if stabilize_noise:
+        # Perto de zero, uma troca de sinal não deve gerar um salto de 24.
+        # Mantém o cálculo original para componentes acima do piso numérico.
+        tiny = np.maximum(np.abs(ha), np.abs(hb)) <= eps
+        delta[tiny] = (np.sign(ha[tiny]) * np.log10(1 + np.abs(ha[tiny]) / eps)
+                       - np.sign(hb[tiny]) * np.log10(1 + np.abs(hb[tiny]) / eps))
+    return float(np.linalg.norm(delta) / 10.0)
 
 
-def best_normalized_match(ref_features: dict, candidate_features: dict) -> dict[str, Any]:
+def best_normalized_match(ref_features: dict, candidate_features: dict, *, stabilize_noise=True) -> dict[str, Any]:
     """Retorna a melhor comparação entre orientações normalizadas."""
     ref_variants = ref_features.get("norm_variants") or [("ref", ref_features.get("norm"))]
     cur_variants = candidate_features.get("norm_variants") or [("cur", candidate_features.get("norm"))]
@@ -543,7 +552,7 @@ def best_normalized_match(ref_features: dict, candidate_features: dict) -> dict[
                 continue
             iou = binary_iou(ref_bin, cur_bin)
             area_diff = area_diff_ratio(ref_bin, cur_bin)
-            hu = hu_distance(ref_bin, cur_bin)
+            hu = hu_distance(ref_bin, cur_bin, stabilize_noise=stabilize_noise)
             score = (
                 (iou * 0.50)
                 + (max(0.0, 1.0 - min(hu, 1.0)) * 0.35)

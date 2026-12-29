@@ -230,3 +230,12 @@ fix_run_files.py
 migration_multi_tenant.py
 run_tk_teste.py
 run_tk_testeheloisa.py
+
+/docker-compose.override.yml
+*.bundle
+*.pem
+*.pfx
+*.dpapi
+*.sqlite3
+/sync-elgin/*.ps1
+/docs/TuboVision-Elgin-Rev*/

@@ -1,0 +1,15 @@
+FROM python:3.12-slim AS sqlbase
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN pip install --no-cache-dir sqlalchemy==2.0.34 sqlalchemy-pytds==1.0.3 python-tds==1.17.1 pyOpenSSL==26.5.1
+FROM sqlbase AS middleware
+COPY backend-middleware/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY api/app/elgin_db.py /opt/tv/elgin_db.py
+ENV PYTHONPATH=/opt/tv
+FROM sqlbase AS api
+COPY api/requirements-api.txt .
+RUN pip install --no-cache-dir -r requirements-api.txt
+COPY api/app /app/app
+COPY ai_module/vision/shift_schedule.py /app/app/elgin_schedule.py
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,0 +1,58 @@
+# Production station: applied automatically by docker compose up.
+services:
+  db:
+    profiles: [legacy-mysql]
+  api:
+    image: tubovision-api-elgin:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: api/Dockerfile.elgin
+      target: api
+    depends_on: !reset {}
+    environment: &elgin
+      TUBOVISION_DB: elgin
+      DB_HOST: "${ELGIN_HOST:?required}"
+      DB_PORT: "${ELGIN_PORT:?required}"
+      DB_NAME: "${ELGIN_NAME:?required}"
+      DB_USER: "${ELGIN_USER:?required}"
+      DB_PASSWORD: ""
+      ELGIN_CERT_SHA256: "${ELGIN_CERT_SHA256:?required}"
+      DATABASE_URL: ""
+    volumes:
+      - elgin_login:/run/secrets:ro
+  middleware:
+    image: tubovision-middleware-elgin:local
+    pull_policy: never
+    command: python -m uvicorn main:app --host 0.0.0.0 --port 8001
+    build:
+      context: .
+      dockerfile: api/Dockerfile.elgin
+      target: middleware
+    depends_on: !override
+      api:
+        condition: service_started
+    environment: *elgin
+    volumes:
+      - elgin_login:/run/secrets:ro
+  vision-backup:
+    image: tubovision-api-elgin:local
+    pull_policy: never
+    restart: unless-stopped
+    environment: *elgin
+    command: ["python", "-m", "vision_backup"]
+    volumes:
+      - elgin_login:/run/secrets:ro
+      - ./ops/vision_backup.py:/app/vision_backup.py:ro
+      - ./ai_module/models:/station/models:ro
+      - ./ai_module/configs:/station/configs:ro
+      - ./ai_module/ngrejeito_config.json:/station/ngrejeito_config.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time,os; assert time.time()-os.stat('/tmp/vision-ok').st_mtime < 150"]
+      interval: 30s
+      start_period: 120s
+      retries: 3
+volumes:
+  elgin_login:
+    name: "${ELGIN_SECRET_VOLUME:?required}"
+    external: true

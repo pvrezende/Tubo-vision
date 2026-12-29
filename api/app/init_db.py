@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 def wait_for_db(max_attempts: int = 30, delay: float = 1.0) -> None:
     """
-    Aguarda o MySQL aceitar conexões.
+    Aguarda o Banco aceitar conexões.
 
     Isso é necessário principalmente quando a API e o banco sobem juntos pelo
     Docker Compose.
@@ -25,13 +25,13 @@ def wait_for_db(max_attempts: int = 30, delay: float = 1.0) -> None:
         except Exception as exc:
             if attempt == max_attempts:
                 logger.exception(
-                    "MySQL não ficou disponível após %s tentativas.",
+                    "Banco não ficou disponível após %s tentativas.",
                     max_attempts,
                 )
                 raise
 
             logger.warning(
-                "MySQL ainda indisponível (%s/%s): %s",
+                "Banco ainda indisponível (%s/%s): %s",
                 attempt,
                 max_attempts,
                 exc,
@@ -48,6 +48,10 @@ def ensure_tables() -> None:
     uma migração leve e idempotente é executada logo depois.
     """
     wait_for_db()
+    if engine.dialect.name == 'mssql':
+        from .elgin_db import validate_target
+        validate_target(engine, Base.metadata)
+        return
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:
         for table_name in ('oee_registry', 'oee_revisions'):
