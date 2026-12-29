@@ -1,95 +1,37 @@
-🚀 TuboVision - Guia Completo para Ligar o Sistema
+# TuboVision
 
-Este guia contém todos os passos necessários para iniciar o sistema completo após ligar o computador.
+Inspeção visual e geométrica de capilares em duas esteiras. A linha 1 corresponde ao **lado A** e a linha 2 ao **lado B**. Cada janela usa sua própria câmera e pode operar com um modelo diferente.
 
-📁 1. Entrar no Projeto
-cd "CAMINHO_ONDE_VOCE_CLONOU\tubo-vision-capilar"
+| Preciso de ajuda para… | Guia |
+| --- | --- |
+| Iniciar o turno, conferir A e B ou encerrar a operação | [Manual do operador](docs/manuais/operador.md) |
+| Preparar um PC novo e criar o atalho | [Manual de instalação](docs/manuais/instalacao.md) |
+| Diagnosticar falhas, verificar a cópia ou recuperar o catálogo | [Manual de manutenção e recuperação](docs/manuais/manutencao.md) |
 
-Exemplo recomendado:
-cd C:\dev\tubo-vision-capilar
+## Início rápido no PC já configurado
 
-🧠 2. Ativar Ambiente Virtual (.venv)
-.\.venv\Scripts\Activate.ps1
+1. Abra **Abrir_TuboVision - Atalho** na área de trabalho. O inicializador tenta abrir o Docker Desktop, os serviços, o painel e a aplicação de visão. Aguarde a conclusão.
+2. Se a segunda janela estiver fechada, clique em **+ Nova linha** na linha 1 e escolha a câmera do lado B.
+3. Abra o [painel local](http://localhost:8082/). Confira a data, os dois lados online e os modelos indicados nas janelas.
+4. Siga a [conferência antes da produção](docs/manuais/operador.md#antes-de-produzir). A janela da câmera pode abrir mesmo se os serviços falharem.
 
-Se não existir:
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+Se faltar o atalho, consulte a [partida manual](docs/manuais/manutencao.md#partida-manual). Em um computador novo, comece pela instalação. O inicializador não cria o ambiente Python, as imagens de produção ou os acessos privados.
 
-📦 3. Instalar Dependências
-cd ai_module
-pip install -r requirements.txt
+## Onde ficam os dados
 
-Caso dê erro:
-pip install pillow opencv-python numpy requests pyyaml
+| Componente | Função |
+| --- | --- |
+| Windows, Python e OpenCV | Captura, comparação com o gabarito e comandos aos Arduinos. |
+| API e middleware no Docker | Gravação de resultados, estado das linhas, eventos e acesso às evidências. |
+| SQL Server da Elgin | Registros operacionais, planejamento e revisões do catálogo. |
+| `ai_module/models/` e `ai_module/configs/` | Arquivos de trabalho dos dois lados. O serviço `vision-backup` salva uma seleção no servidor. |
+| `ai_module/evidences/` e `ai_module/pending_api_results/` | Fotos e envios pendentes na estação. Exigem preservação separada. |
+| MySQL local | Ambiente de testes ou arquivo legado. Não assume a gravação automaticamente. |
 
-🤖 4. Rodar Sistema de Visão (IA)
-cd ai_module
-python run_app.py
+[Arquitetura em PDF](docs/arquitetura/TuboVision.pdf) · [Diagrama em imagem](docs/arquitetura/TuboVision.png) · [Operação do catálogo](ops/README.md)
 
-🖥️ 5. Rodar API
-cd CAMINHO_DO_PROJETO\tubo-vision-capilar\api
-.\.venv\Scripts\Activate.ps1
-uvicorn main:app --reload --port 8000
+A integração com o MES depende de homologação. A disponibilidade dos registros no servidor, por si só, não confirma recebimento pelo MES.
 
-🔄 6. Rodar Middleware
-cd CAMINHO_DO_PROJETO\tubo-vision-capilar\backend-middleware
-uvicorn main:app --reload --port 8001
+## Para quem mantém o projeto
 
-📊 7. Rodar Dashboard
-docker compose up -d --build
-
-Dashboard:
-http://localhost:8082
-
-⚡ MODO RÁPIDO
-
-Terminal 1:
-cd tubo-vision-capilar
-.\.venv\Scripts\Activate.ps1
-cd ai_module
-python run_app.py
-
-Terminal 2:
-cd tubo-vision-capilar\api
-.\.venv\Scripts\Activate.ps1
-uvicorn main:app --reload --port 8000
-
-Terminal 3:
-cd tubo-vision-capilar\backend-middleware
-uvicorn main:app --reload --port 8001
-
-Terminal 4:
-docker compose up -d
-
-PROBLEMAS COMUNS
-
-run_app.py não encontrado → entrar em ai_module
-No module named PIL → pip install pillow
-API não responde → verificar http://localhost:8000/health
-Dashboard não atualiza → API ou Middleware não estão rodando
-
-GERAR REQUIREMENTS
-pip freeze > requirements.txt
-
-MODO AUTOMÁTICO (.bat)
-
-@echo off
-echo Iniciando TuboVision...
-
-cd /d "%~dp0"
-
-start cmd /k ".venv\Scripts\activate && cd ai_module && python run_app.py"
-start cmd /k ".venv\Scripts\activate && cd api && uvicorn main:app --port 8000"
-start cmd /k "cd backend-middleware && uvicorn main:app --port 8001"
-start cmd /k "docker compose up -d"
-
-echo Sistema iniciado!
-pause
-
-RESULTADO FINAL
-
-Sistema completo rodando com:
-- Inspeção automática
-- API ativa
-- Middleware FIFO
-- Dashboard em tempo real
+Use o [repositório oficial](https://github.com/pvrezende/Tubo-vision) em uma pasta separada da estação em produção. Antes de qualquer atualização, preserve configurações, referências e dados locais. Evite publicar arquivos privados, capturas de conexão, certificados ou saídas completas do Compose. Revise individualmente os arquivos de cada commit.
