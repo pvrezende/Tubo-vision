@@ -1,0 +1,27 @@
+TUBOVISION | COMO EDITAR A ARQUITETURA
+
+Este informativo abre no Bloco de Notas. Para editar o diagrama,
+use o arquivo TuboVision.drawio. O PDF e o PNG servem para consulta.
+
+ABRIR
+1. Acesse https://app.diagrams.net/ no navegador.
+2. Se o site perguntar onde salvar os arquivos, escolha Dispositivo.
+3. Clique em Abrir diagrama existente e selecione TuboVision.drawio
+   nesta mesma pasta. Se o editor já estiver aberto, use o menu
+   Arquivo > Abrir de > Dispositivo.
+
+EDITAR
+1. Clique duas vezes no texto ou bloco que deseja alterar.
+2. Digite o novo texto e clique fora do bloco para concluir.
+3. Para mover um bloco, arraste-o pelo centro.
+4. Para mudar uma conexão, arraste a ponta da seta até outro bloco.
+5. Para desfazer a última alteração, pressione Ctrl + Z.
+
+SALVAR E COMPARTILHAR
+1. Use Arquivo > Salvar como e mantenha a extensão .drawio.
+   Para preservar o original, use outro nome, como TuboVision-Rev09.drawio.
+2. Se o navegador baixar o arquivo, procure-o na pasta Downloads
+   e mova-o para a pasta arquitetura.
+3. Para gerar uma versão para leitura, use Arquivo > Exportar como
+   e escolha PDF ou PNG. Os arquivos antigos não são atualizados
+   automaticamente ao salvar o diagrama.

@@ -30,6 +30,8 @@ Se faltar o atalho, consulte a [partida manual](docs/manuais/manutencao.md#parti
 | `ai_module/evidences/` e `ai_module/pending_api_results/` | Fotos e envios pendentes na estação. Exigem preservação separada. |
 | MySQL local | Ambiente de testes ou arquivo legado. Não assume a gravação automaticamente. |
 
+[Arquitetura editável (.drawio)](docs/arquitetura/TuboVision.drawio) · [Como abrir e editar](docs/arquitetura/LEIA-ME%20-%20Como%20editar%20a%20arquitetura%20-%20TuboVision.drawio.txt)
+
 [Arquitetura em PDF](docs/arquitetura/TuboVision.pdf) · [Diagrama em imagem](docs/arquitetura/TuboVision.png) · [Operação do catálogo](ops/README.md)
 
 A integração com o MES depende de homologação. A disponibilidade dos registros no servidor, por si só, não confirma recebimento pelo MES.
